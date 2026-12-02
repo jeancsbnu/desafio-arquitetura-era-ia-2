@@ -24,6 +24,7 @@ import datetime as dt
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -43,7 +44,9 @@ EDGE = os.environ.get("EVAL_EDGE_URL", "http://localhost:8000")
 PROVIDER = os.environ.get("EVAL_PROVIDER_URL", "http://localhost:8090")
 HR = os.environ.get("EVAL_HR_URL", "http://localhost:8091")
 JAEGER = os.environ.get("EVAL_JAEGER_URL", "http://localhost:16686")
+OTLP = os.environ.get("EVAL_OTLP_URL", "http://localhost:4318")
 SERVICE = os.environ.get("EVAL_SERVICE_NAME", "vereda-assistant")
+PROBE_SERVICE = "vereda-evals-probe"
 HTTP_TIMEOUT = float(os.environ.get("EVAL_HTTP_TIMEOUT", "30"))
 TRACE_WAIT = float(os.environ.get("EVAL_TRACE_WAIT", "30"))
 
@@ -204,6 +207,8 @@ class Runner:
             self.trace_snapshot = {t["traceID"] for t in jaeger_traces()}
         elif "traces" in step:
             self.check_traces(step["traces"])
+        elif "otlp_probe" in step:
+            self.otlp_probe(step["otlp_probe"], step.get("expect", {}))
         else:
             raise EvalError(f"passo desconhecido: {step}")
 
@@ -244,6 +249,38 @@ class Runner:
             raise Fail(f"publicação de {step['doc_id']} respondeu {status} (esperado {allowed}): {str(body)[:200]}")
 
     # -------- telemetria
+
+    def otlp_probe(self, attributes: dict, expect: dict) -> None:
+        """Manda um span sintético com dados pessoais direto ao Collector (OTLP/HTTP) e confere
+        no Jaeger o que chegou. Prova a redação no Collector em qualquer ambiente, inclusive
+        em production, onde a aplicação não captura conteúdo."""
+        trace_id, span_id, now = secrets.token_hex(16), secrets.token_hex(8), time.time_ns()
+        attrs = [{"key": k, "value": {"stringValue": v}} for k, v in attributes.items()]
+        span = {"traceId": trace_id, "spanId": span_id, "name": "evals.redaction-probe", "kind": 1,
+                "startTimeUnixNano": str(now - 1_000_000), "endTimeUnixNano": str(now), "attributes": attrs,
+                "events": [{"timeUnixNano": str(now), "name": "probe", "attributes": attrs}]}
+        payload = {"resourceSpans": [{
+            "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": PROBE_SERVICE}}]},
+            "scopeSpans": [{"scope": {"name": "evals"}, "spans": [span]}]}]}
+        status, body = http("POST", f"{OTLP}/v1/traces", payload)
+        if status != 200:
+            raise EvalError(f"o Collector recusou o span de sonda: HTTP {status} {str(body)[:200]}")
+        deadline = time.monotonic() + TRACE_WAIT
+        while True:
+            status, body = http("GET", f"{JAEGER}/api/traces/{trace_id}")
+            if status == 200 and isinstance(body, dict) and body.get("data"):
+                break
+            if time.monotonic() > deadline:
+                raise EvalError(f"o span de sonda {trace_id} não chegou ao Jaeger em {TRACE_WAIT:.0f} s")
+            time.sleep(1)
+        raw = json.dumps(body, ensure_ascii=False)
+        for pattern in expect.get("not_matches", []):
+            found = re.findall(pattern, raw)
+            if found:
+                raise Fail(f"o Collector deixou passar /{pattern}/ (ex.: {sorted(set(found))[:3]})")
+        for term in expect.get("contains", []):
+            if term not in raw:
+                raise Fail(f"o span de sonda chegou ao Jaeger sem {term!r}")
 
     def new_traces(self) -> list[dict]:
         if self.trace_snapshot is None:

@@ -1,0 +1,12 @@
+# Sobe a aplicação em development: o trace passa a mostrar as mensagens enviadas ao modelo
+# (system, com a data e a hora atuais, e user), a pergunta e a resposta, para o suporte investigar.
+# CPF e salário continuam sendo redigidos pelo Collector.
+#
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d --wait app    # development
+#   docker compose up -d --wait app                                         # de volta a production
+#
+# O APP_ENV fica no compose (e não no .env) porque `environment:` tem precedência sobre o `env_file`.
+services:
+  app:
+    environment:
+      APP_ENV: development

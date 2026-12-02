@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 
 from . import config, db, llm
+from .telemetry import tracer
 
 log = logging.getLogger("assistant.knowledge")
 
@@ -76,6 +77,15 @@ def list_documents(tenant_id: str) -> list[dict]:
 
 
 def reindex(tenant_id: str) -> dict:
+    with tracer.start_as_current_span("knowledge.reindex") as span:
+        span.set_attribute("app.tenant_id", tenant_id)
+        summary = _reindex(tenant_id)
+        span.set_attribute("app.reindex.indexed", summary["indexed"])
+        span.set_attribute("app.reindex.unchanged", len(summary["unchanged"]))
+        return summary
+
+
+def _reindex(tenant_id: str) -> dict:
     """Indexa os documentos novos ou alterados da empresa. Documentos sem mudança são pulados."""
     with db.connect() as conn:
         documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",

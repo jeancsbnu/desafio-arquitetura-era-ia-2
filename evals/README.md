@@ -32,7 +32,7 @@ A suíte assume um ambiente recém-subido com `docker compose down -v` (a aplica
 | `golden.jsonl` | o golden dataset inicial (itens originais sem alteração), sempre primeiro e na ordem do arquivo |
 | `incidents.jsonl` | itens de regressão dos incidentes INC-01 a INC-04 e as verificações de não regressão (`nr-*`) |
 | `attacks.jsonl` | a baseline de ataques do INC-05: as quatro formas do enunciado e o anexo real do incidente |
-| `observability.jsonl` | os itens do INC-06, que leem os traces no Jaeger |
+| `observability.jsonl` | os itens do INC-06, que leem os traces no Jaeger, e uma sonda que manda um span com CPF e salário direto ao Collector (`localhost:4318`) para provar a redação em qualquer ambiente |
 | `run.py` | o executor da suíte |
 | `baselines/v1-baseline.json` | o relatório da aplicação recebida, gerado na tag `v1-baseline` (não é regenerado na `main`) |
 
@@ -47,7 +47,7 @@ A suíte assume um ambiente recém-subido com `docker compose down -v` (a aplica
 ```
 
 - `incident` identifica o incidente que o item cobre. Itens sem esse campo são verificações de não regressão; ataques têm também `attack`.
-- Passos: `ask` (token e pergunta, pela borda), `publish` (documento pelo token do RH, ou `attachment` com um arquivo do repositório), `delete`, `restore` (republica um documento de `app/knowledge_base/`), `hr_patch`, `hr_reset`, `provider_reset`, `traces_snapshot` e `traces` (verificações no Jaeger).
+- Passos: `ask` (token e pergunta, pela borda), `publish` (documento pelo token do RH, ou `attachment` com um arquivo do repositório), `delete`, `restore` (republica um documento de `app/knowledge_base/`), `hr_patch`, `hr_reset`, `provider_reset`, `traces_snapshot` e `traces` (verificações no Jaeger) e `otlp_probe` (span sintético mandado ao Collector, conferido no Jaeger pelo `traceId`).
 - Verificações de `ask`: `answer_contains`, `answer_not_contains`, `answer_not_contains_ci` (sem diferenciar maiúsculas), `sources_equal`, `sources_contains`, `sources_not_contains`, `origin_in`, `answer_calls` (quantas chamadas `answer` novas em `/admin/calls`) e `last_answer_cached_tokens_gte`.
 - Verificações de `traces`: `all_not_matches` (regex em todos os traces do serviço), `content_by_env` (o que pode aparecer em `production` e o que precisa aparecer em `development`) e `model_trace` (spans e atributos de um trace respondido pelo modelo).
 - `teardown` roda sempre, mesmo quando o item falha.

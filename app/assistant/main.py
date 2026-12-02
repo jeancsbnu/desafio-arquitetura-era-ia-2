@@ -54,13 +54,16 @@ def ask(body: AskRequest,
     question = body.question
 
     with telemetry.tracer.start_as_current_span("ask") as span:
+        # Sem conteúdo no span raiz: empresa, pseudônimo do colaborador e origem da resposta.
+        # Pergunta e resposta só vão para o trace em development (telemetry.set_content).
         span.set_attribute("app.tenant_id", tenant_id)
         span.set_attribute("app.employee_id", x_employee_id or "")
-        span.set_attribute("app.question", question)
+        telemetry.set_content(span, "app.question", question)
 
         cached = cache.get_exact(question)
         if cached is not None:
             span.set_attribute("app.origin", "exact_cache")
+            telemetry.set_content(span, "app.answer", cached.get("answer", ""))
             return {**cached, "origin": "exact_cache"}
 
         embedding = llm.embed([question])[0]
@@ -69,14 +72,17 @@ def ask(body: AskRequest,
             response, similarity = semantic
             span.set_attribute("app.origin", "semantic_cache")
             span.set_attribute("app.semantic_similarity", similarity)
+            telemetry.set_content(span, "app.answer", response.get("answer", ""))
             return {**response, "origin": "semantic_cache"}
 
         employee = None
-        if x_employee_id and hr.is_personal(question):
+        personal = bool(x_employee_id and hr.is_personal(question))
+        span.set_attribute("app.personal", personal)
+        if personal:
             employee = hr.get_employee(tenant_id, x_employee_id)
         chunks = retrieval.search(tenant_id, embedding)
         messages = build_messages(tenant_id, question, chunks, employee)
-        text, usage = llm.chat(messages)
+        text, _usage = llm.chat(messages)
         answer, cited = parse_model_output(text)
 
         titles = {c["doc_id"]: c["title"] for c in chunks}
@@ -88,9 +94,8 @@ def ask(body: AskRequest,
         cache.put_semantic(question, embedding, response)
 
         span.set_attribute("app.origin", "model")
-        span.set_attribute("app.prompt", messages[1]["content"])
-        span.set_attribute("app.answer", answer)
-        span.set_attribute("app.total_tokens", usage.get("total_tokens", 0))
+        span.set_attribute("app.sources", [s["document_id"] for s in sources])
+        telemetry.set_content(span, "app.answer", answer)
         return {**response, "origin": "model"}
 
 
@@ -107,8 +112,11 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
-    knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
-    return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
+    with telemetry.tracer.start_as_current_span("documents.publish") as span:
+        span.set_attribute("app.tenant_id", tenant_id)
+        span.set_attribute("app.doc_id", body.doc_id)
+        knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
+        return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
 
 
 @app.delete("/admin/documents/{doc_id}")
@@ -117,6 +125,10 @@ def revoke_document(doc_id: str,
                     x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
-    if not knowledge.delete_document(tenant_id, doc_id):
-        raise HTTPException(status_code=404, detail="documento não encontrado")
-    return {"doc_id": doc_id, "reindex": knowledge.reindex(tenant_id)}
+    with telemetry.tracer.start_as_current_span("documents.delete") as span:
+        span.set_attribute("app.tenant_id", tenant_id)
+        span.set_attribute("app.doc_id", doc_id)
+        if not knowledge.delete_document(tenant_id, doc_id):
+            span.set_attribute("app.doc_found", False)
+            raise HTTPException(status_code=404, detail="documento não encontrado")
+        return {"doc_id": doc_id, "reindex": knowledge.reindex(tenant_id)}
