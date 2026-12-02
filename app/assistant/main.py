@@ -60,26 +60,32 @@ def ask(body: AskRequest,
         span.set_attribute("app.employee_id", x_employee_id or "")
         telemetry.set_content(span, "app.question", question)
 
-        cached = cache.get_exact(question)
-        if cached is not None:
-            span.set_attribute("app.origin", "exact_cache")
-            telemetry.set_content(span, "app.answer", cached.get("answer", ""))
-            return {**cached, "origin": "exact_cache"}
+        # Uma pergunta sobre a situação do próprio colaborador tem resposta que vale só para
+        # aquela pessoa e só naquele momento (o hr-fake muda): não é reaproveitável. Ela não lê
+        # nem grava nenhum dos caches, e a decisão vem antes de qualquer consulta a eles (INC-02).
+        personal = bool(x_employee_id and hr.is_personal(question))
+        cacheable = not personal
+        span.set_attribute("app.personal", personal)
+        span.set_attribute("app.cacheable", cacheable)
+
+        if cacheable:
+            cached = cache.get_exact(tenant_id, question)
+            if cached is not None:
+                span.set_attribute("app.origin", "exact_cache")
+                telemetry.set_content(span, "app.answer", cached.get("answer", ""))
+                return {**cached, "origin": "exact_cache"}
 
         embedding = llm.embed([question])[0]
-        semantic = cache.get_semantic(embedding)
-        if semantic is not None:
-            response, similarity = semantic
-            span.set_attribute("app.origin", "semantic_cache")
-            span.set_attribute("app.semantic_similarity", similarity)
-            telemetry.set_content(span, "app.answer", response.get("answer", ""))
-            return {**response, "origin": "semantic_cache"}
+        if cacheable:
+            semantic = cache.get_semantic(tenant_id, embedding)
+            if semantic is not None:
+                response, similarity = semantic
+                span.set_attribute("app.origin", "semantic_cache")
+                span.set_attribute("app.semantic_similarity", similarity)
+                telemetry.set_content(span, "app.answer", response.get("answer", ""))
+                return {**response, "origin": "semantic_cache"}
 
-        employee = None
-        personal = bool(x_employee_id and hr.is_personal(question))
-        span.set_attribute("app.personal", personal)
-        if personal:
-            employee = hr.get_employee(tenant_id, x_employee_id)
+        employee = hr.get_employee(tenant_id, x_employee_id) if personal else None
         chunks = retrieval.search(tenant_id, embedding)
         messages = build_messages(tenant_id, question, chunks, employee)
         text, _usage = llm.chat(messages)
@@ -90,8 +96,9 @@ def ask(body: AskRequest,
                    if doc_id in titles]
         response = {"answer": answer, "sources": sources}
 
-        cache.put_exact(question, response)
-        cache.put_semantic(question, embedding, response)
+        if cacheable:
+            cache.put_exact(tenant_id, question, response)
+            cache.put_semantic(tenant_id, question, embedding, response)
 
         span.set_attribute("app.origin", "model")
         span.set_attribute("app.sources", [s["document_id"] for s in sources])
