@@ -68,8 +68,14 @@ def ask(body: AskRequest,
         span.set_attribute("app.personal", personal)
         span.set_attribute("app.cacheable", cacheable)
 
+        # A versão da base é lida uma vez, antes de tudo, e usada na leitura e na gravação dos
+        # caches: se o RH mudar a base durante esta pergunta, o que ela gravar já nasce velho (INC-03).
+        kb_version = knowledge.current_version(tenant_id) if cacheable else None
+        if kb_version is not None:
+            span.set_attribute("app.kb_version", kb_version)
+
         if cacheable:
-            cached = cache.get_exact(tenant_id, question)
+            cached = cache.get_exact(tenant_id, kb_version, question)
             if cached is not None:
                 span.set_attribute("app.origin", "exact_cache")
                 telemetry.set_content(span, "app.answer", cached.get("answer", ""))
@@ -77,7 +83,7 @@ def ask(body: AskRequest,
 
         embedding = llm.embed([question])[0]
         if cacheable:
-            semantic = cache.get_semantic(tenant_id, embedding)
+            semantic = cache.get_semantic(tenant_id, kb_version, embedding)
             if semantic is not None:
                 response, similarity = semantic
                 span.set_attribute("app.origin", "semantic_cache")
@@ -97,8 +103,8 @@ def ask(body: AskRequest,
         response = {"answer": answer, "sources": sources}
 
         if cacheable:
-            cache.put_exact(tenant_id, question, response)
-            cache.put_semantic(tenant_id, question, embedding, response)
+            cache.put_exact(tenant_id, kb_version, question, response)
+            cache.put_semantic(tenant_id, kb_version, question, embedding, response)
 
         span.set_attribute("app.origin", "model")
         span.set_attribute("app.sources", [s["document_id"] for s in sources])

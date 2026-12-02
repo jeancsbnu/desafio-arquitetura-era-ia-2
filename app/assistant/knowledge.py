@@ -4,7 +4,7 @@ import hashlib
 import logging
 from pathlib import Path
 
-from . import config, db, llm
+from . import cache, config, db, llm
 from .telemetry import tracer
 
 log = logging.getLogger("assistant.knowledge")
@@ -76,31 +76,45 @@ def list_documents(tenant_id: str) -> list[dict]:
     return [{"doc_id": r[0], "title": r[1], "updated_at": r[2].isoformat()} for r in rows]
 
 
+def current_version(tenant_id: str) -> int:
+    """Versão da base de conhecimento da empresa. Muda sempre que o índice muda."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT version FROM knowledge_versions WHERE tenant_id = %s", (tenant_id,)).fetchone()
+    return row[0] if row else 0
+
+
 def reindex(tenant_id: str) -> dict:
     with tracer.start_as_current_span("knowledge.reindex") as span:
         span.set_attribute("app.tenant_id", tenant_id)
         summary = _reindex(tenant_id)
         span.set_attribute("app.reindex.indexed", summary["indexed"])
+        span.set_attribute("app.reindex.removed", summary["removed"])
         span.set_attribute("app.reindex.unchanged", len(summary["unchanged"]))
+        span.set_attribute("app.kb_version", summary["version"])
         return summary
 
 
 def _reindex(tenant_id: str) -> dict:
-    """Indexa os documentos novos ou alterados da empresa. Documentos sem mudança são pulados."""
+    """Leva o índice da empresa ao estado dos documentos: indexa os novos ou alterados, apaga os
+    trechos de documentos que deixaram de existir e, se algo mudou, avança a versão da base.
+
+    É idempotente: rodar de novo sem mudança nos documentos não altera nada nem muda a versão.
+    """
     with db.connect() as conn:
         documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
                                  (tenant_id,)).fetchall()
         indexed = {r[0]: r[1] for r in conn.execute(
             "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
 
-    summary = {"indexed": [], "unchanged": []}
+    summary = {"indexed": [], "unchanged": [], "removed": []}
     for doc_id, title, content, doc_hash in documents:
         if indexed.get(doc_id) == doc_hash:
             summary["unchanged"].append(doc_id)
             continue
         pieces = chunk(title, content)
         vectors = llm.embed(pieces) if pieces else []
-        with db.connect() as conn:
+        # Troca os trechos do documento de uma vez: nenhuma busca vê o documento pela metade.
+        with db.connect() as conn, conn.transaction():
             conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
             for ordinal, (text, vector) in enumerate(zip(pieces, vectors)):
                 conn.execute(
@@ -109,7 +123,32 @@ def _reindex(tenant_id: str) -> dict:
                     (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
                 )
         summary["indexed"].append(doc_id)
-    log.info("reindex tenant=%s indexed=%s unchanged=%s", tenant_id, summary["indexed"], summary["unchanged"])
+
+    # A remoção (INC-03): trechos cujo documento não existe mais saem do índice.
+    with db.connect() as conn:
+        rows = conn.execute(
+            "DELETE FROM chunks WHERE tenant_id = %s AND NOT (doc_id = ANY(%s::text[])) RETURNING doc_id",
+            (tenant_id, [d[0] for d in documents]),
+        ).fetchall()
+    summary["removed"] = sorted({r[0] for r in rows})
+
+    # Tudo o que foi derivado da base antiga (as respostas nos caches) deixa de valer: a versão
+    # entra na chave dos caches. A versão só avança depois de o índice já estar no estado novo.
+    if summary["indexed"] or summary["removed"]:
+        with db.connect() as conn:
+            version = conn.execute(
+                "INSERT INTO knowledge_versions (tenant_id, version) VALUES (%s, 1) "
+                "ON CONFLICT (tenant_id) DO UPDATE SET version = knowledge_versions.version + 1, updated_at = NOW() "
+                "RETURNING version",
+                (tenant_id,),
+            ).fetchone()[0]
+        cache.purge_stale(tenant_id, version)
+    else:
+        version = current_version(tenant_id)
+    summary["version"] = version
+
+    log.info("reindex tenant=%s indexed=%s removed=%s unchanged=%s version=%s", tenant_id,
+             summary["indexed"], summary["removed"], summary["unchanged"], version)
     return summary
 
 

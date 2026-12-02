@@ -28,9 +28,17 @@ CREATE TABLE IF NOT EXISTS chunks (
     embedding VECTOR({config.EMBEDDING_DIMENSIONS}) NOT NULL
 );
 
--- Caches de respostas: toda linha pertence a uma empresa (INC-01).
+-- Versão da base de conhecimento de cada empresa: avança sempre que o índice muda (INC-03).
+CREATE TABLE IF NOT EXISTS knowledge_versions (
+    tenant_id  TEXT PRIMARY KEY,
+    version    BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Caches de respostas: toda linha pertence a uma empresa (INC-01) e a uma versão da base (INC-03).
 CREATE TABLE IF NOT EXISTS answer_cache (
     tenant_id  TEXT NOT NULL,
+    kb_version BIGINT NOT NULL,
     cache_key  TEXT NOT NULL,
     question   TEXT NOT NULL,
     response   JSONB NOT NULL,
@@ -41,13 +49,14 @@ CREATE TABLE IF NOT EXISTS answer_cache (
 CREATE TABLE IF NOT EXISTS semantic_cache (
     id         BIGSERIAL PRIMARY KEY,
     tenant_id  TEXT NOT NULL,
+    kb_version BIGINT NOT NULL,
     question   TEXT NOT NULL,
     embedding  VECTOR({config.EMBEDDING_DIMENSIONS}) NOT NULL,
     response   JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS semantic_cache_tenant_idx ON semantic_cache (tenant_id);
+CREATE INDEX IF NOT EXISTS semantic_cache_tenant_idx ON semantic_cache (tenant_id, kb_version);
 """
 
 
