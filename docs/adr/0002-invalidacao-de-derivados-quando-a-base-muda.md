@@ -25,11 +25,12 @@ O índice e os caches são **estado derivado** dos documentos. Quando a base mud
 
 Opção 3.
 
-- `reindex` ([`app/assistant/knowledge.py:97-152`](../../app/assistant/knowledge.py#L97-L152)) leva o índice ao estado dos documentos:
-  - troca os trechos de um documento alterado numa transação (nenhuma busca vê o documento pela metade);
-  - apaga os trechos cujo `doc_id` não existe mais (`DELETE ... WHERE NOT (doc_id = ANY(...)) RETURNING doc_id`);
+- `reindex` ([`app/assistant/knowledge.py:88-179`](../../app/assistant/knowledge.py#L88-L179)) leva o índice ao estado dos documentos:
+  - **primeiro** apaga os trechos cujo `doc_id` não existe mais (`DELETE ... WHERE NOT (doc_id = ANY(...)) RETURNING doc_id`) e, se removeu algo, já avança a versão. A remoção não depende do provider: se a geração de embeddings de outro documento falhar logo depois, o documento revogado já saiu do índice e as respostas derivadas dele já deixaram de valer;
+  - depois troca os trechos de cada documento novo ou alterado numa transação (nenhuma busca vê o documento pela metade) e, se indexou algo, avança a versão de novo;
+  - roda com uma trava por empresa (`pg_advisory_lock`), então duas publicações simultâneas não duplicam trechos nem reinserem os de um documento recém-removido;
   - é idempotente: sem mudança nos documentos, não muda nada e a versão fica igual.
-- Se indexou ou removeu algo, avança `knowledge_versions.version` da empresa **depois** de o índice já estar no estado novo, e chama `cache.purge_stale` ([`cache.py:83-95`](../../app/assistant/cache.py#L83-L95)).
+- Avançar a versão sempre acontece **depois** de o índice já estar no estado novo, e chama `cache.purge_stale` ([`cache.py:83-95`](../../app/assistant/cache.py#L83-L95)).
 - O `/ask` lê a versão **uma vez**, no começo ([`main.py:73`](../../app/assistant/main.py#L73)), e usa a mesma para ler e gravar os caches (ver [ADR 0001](0001-chave-e-politica-do-cache-de-respostas.md)).
 
 A opção 1 foi rejeitada porque, dentro do TTL, o benefício revogado continua sendo oferecido, que é exatamente o incidente. A opção 2 resolve o caso comum, mas deixa uma janela: uma pergunta que começou antes da remoção, leu os trechos velhos e grava a resposta **depois** do `DELETE` repõe a resposta velha no cache, e ela fica lá até a próxima mudança. Com a versão na chave, essa resposta é gravada com a versão antiga e nunca mais é servida. A concorrência está fora do escopo do desafio, mas a opção 3 custa o mesmo e não tem a janela.

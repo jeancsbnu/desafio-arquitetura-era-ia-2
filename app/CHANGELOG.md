@@ -1,5 +1,12 @@
 # Changelog do assistente
 
+## 2026-12-02
+- Caches de resposta particionados por empresa e pela versão da base de conhecimento; perguntas sobre a situação do próprio colaborador não leem nem gravam cache (INC-01, INC-02; ADR 0001).
+- A reindexação remove os trechos de documentos apagados e avança a versão da base, invalidando as respostas derivadas (INC-03; ADR 0002).
+- A data e a hora atuais passam para o **fim** das instruções do modelo, depois do texto fixo, e o cache de prompt do provider volta a ser aproveitado (INC-04; ADR 0003). Substitui a posição definida em 12/08.
+- Documentos do RH com conteúdo oculto, texto dirigido ao assistente, ordem para ignorar instruções ou pedido de credencial são recusados com 422; respostas que pedem credencial são trocadas por uma resposta segura; a pergunta vai ao modelo numa linha só (INC-05; ADR 0004).
+- Traces exportados para um OpenTelemetry Collector, que redige CPF e salário; conteúdo nos traces só em development; um span por etapa (INC-06; ADR 0005). Substitui a captura definida em 15/05.
+
 ## 2026-08-12
 - O assistente passa a receber a data e a hora atuais no início das instruções do modelo. Pedido do produto: responder perguntas que dependem do dia, como prazos de solicitação de férias.
 

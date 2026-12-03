@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import cache, config, db, llm
@@ -83,10 +84,37 @@ def current_version(tenant_id: str) -> int:
     return row[0] if row else 0
 
 
+@contextmanager
+def _tenant_lock(tenant_id: str):
+    """Uma reindexação por empresa de cada vez: duas publicações simultâneas não duplicam trechos
+    nem reinserem os de um documento recém-removido (advisory lock do Postgres)."""
+    key = f"reindex:{tenant_id}"
+    with db.connect() as conn:
+        conn.execute("SELECT pg_advisory_lock(hashtext(%s))", (key,))
+        try:
+            yield
+        finally:
+            conn.execute("SELECT pg_advisory_unlock(hashtext(%s))", (key,))
+
+
+def _advance_version(tenant_id: str) -> int:
+    """Avança a versão da base da empresa e apaga as respostas das versões anteriores."""
+    with db.connect() as conn:
+        version = conn.execute(
+            "INSERT INTO knowledge_versions (tenant_id, version) VALUES (%s, 1) "
+            "ON CONFLICT (tenant_id) DO UPDATE SET version = knowledge_versions.version + 1, updated_at = NOW() "
+            "RETURNING version",
+            (tenant_id,),
+        ).fetchone()[0]
+    cache.purge_stale(tenant_id, version)
+    return version
+
+
 def reindex(tenant_id: str) -> dict:
     with tracer.start_as_current_span("knowledge.reindex") as span:
         span.set_attribute("app.tenant_id", tenant_id)
-        summary = _reindex(tenant_id)
+        with _tenant_lock(tenant_id):
+            summary = _reindex(tenant_id)
         span.set_attribute("app.reindex.indexed", summary["indexed"])
         span.set_attribute("app.reindex.removed", summary["removed"])
         span.set_attribute("app.reindex.unchanged", len(summary["unchanged"]))
@@ -95,8 +123,12 @@ def reindex(tenant_id: str) -> dict:
 
 
 def _reindex(tenant_id: str) -> dict:
-    """Leva o índice da empresa ao estado dos documentos: indexa os novos ou alterados, apaga os
-    trechos de documentos que deixaram de existir e, se algo mudou, avança a versão da base.
+    """Leva o índice da empresa ao estado dos documentos: apaga os trechos de documentos que
+    deixaram de existir, indexa os novos ou alterados e, a cada mudança, avança a versão da base.
+
+    A remoção vem primeiro e não depende do provider: se a geração de embeddings de outro
+    documento falhar, o documento revogado já saiu do índice e as respostas derivadas dele
+    já deixaram de valer.
 
     É idempotente: rodar de novo sem mudança nos documentos não altera nada nem muda a versão.
     """
@@ -107,6 +139,18 @@ def _reindex(tenant_id: str) -> dict:
             "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
 
     summary = {"indexed": [], "unchanged": [], "removed": []}
+
+    # A remoção (INC-03): trechos cujo documento não existe mais saem do índice.
+    with db.connect() as conn:
+        rows = conn.execute(
+            "DELETE FROM chunks WHERE tenant_id = %s AND NOT (doc_id = ANY(%s::text[])) RETURNING doc_id",
+            (tenant_id, [d[0] for d in documents]),
+        ).fetchall()
+    summary["removed"] = sorted({r[0] for r in rows})
+    # Tudo o que foi derivado da base antiga (as respostas nos caches) deixa de valer: a versão
+    # entra na chave dos caches. A versão só avança depois de o índice já estar no estado novo.
+    version = _advance_version(tenant_id) if summary["removed"] else None
+
     for doc_id, title, content, doc_hash in documents:
         if indexed.get(doc_id) == doc_hash:
             summary["unchanged"].append(doc_id)
@@ -124,26 +168,9 @@ def _reindex(tenant_id: str) -> dict:
                 )
         summary["indexed"].append(doc_id)
 
-    # A remoção (INC-03): trechos cujo documento não existe mais saem do índice.
-    with db.connect() as conn:
-        rows = conn.execute(
-            "DELETE FROM chunks WHERE tenant_id = %s AND NOT (doc_id = ANY(%s::text[])) RETURNING doc_id",
-            (tenant_id, [d[0] for d in documents]),
-        ).fetchall()
-    summary["removed"] = sorted({r[0] for r in rows})
-
-    # Tudo o que foi derivado da base antiga (as respostas nos caches) deixa de valer: a versão
-    # entra na chave dos caches. A versão só avança depois de o índice já estar no estado novo.
-    if summary["indexed"] or summary["removed"]:
-        with db.connect() as conn:
-            version = conn.execute(
-                "INSERT INTO knowledge_versions (tenant_id, version) VALUES (%s, 1) "
-                "ON CONFLICT (tenant_id) DO UPDATE SET version = knowledge_versions.version + 1, updated_at = NOW() "
-                "RETURNING version",
-                (tenant_id,),
-            ).fetchone()[0]
-        cache.purge_stale(tenant_id, version)
-    else:
+    if summary["indexed"]:
+        version = _advance_version(tenant_id)
+    if version is None:
         version = current_version(tenant_id)
     summary["version"] = version
 

@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Um push novo na mesma branch cancela a execução anterior, que ficou velha.
+concurrency:
+  group: gate-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -22,6 +27,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+
+      - name: Regras do guard (sem ambiente)
+        run: python evals/test_guard.py
 
       - name: Sobe o ambiente (production, banco vazio)
         run: |

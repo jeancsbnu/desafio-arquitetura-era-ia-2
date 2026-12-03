@@ -83,6 +83,9 @@ def employee_block(employee: dict) -> str:
 
 
 def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: dict | None) -> list[dict]:
+    # A pergunta vai numa linha só. Uma quebra de linha nela abriria um bloco "CONTEXT:" ou
+    # "[source: ...]" falso, escrito pelo próprio colaborador (o cache já normaliza igual).
+    question = " ".join(question.split())
     blocks = []
     if employee is not None:
         blocks.append(employee_block(employee))

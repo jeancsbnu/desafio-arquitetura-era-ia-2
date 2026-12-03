@@ -6,19 +6,11 @@ Resposta de arquitetura aos seis incidentes do assistente de RH da Vereda. O enu
 
 O assistente estava em produção e respondia `200` a tudo, inclusive quando errava. Ele entregava o benefício de uma empresa a outra, o saldo de férias de uma pessoa a outra, um benefício revogado e um pedido de senha escondido num documento. Além disso, custava 3,4× mais sem nenhum erro e espalhava CPF e salário na telemetria. Cada incidente foi reproduzido, diagnosticado no código ([`docs/incidents/`](docs/incidents/)) e transformado em itens de uma suíte de avaliação determinística, que reprova a aplicação recebida (tag [`v1-baseline`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/tree/v1-baseline)).
 
-As correções mudam a arquitetura em volta das chamadas de IA, não o modelo:
-
-- a chave dos caches contém tudo de que a resposta depende (empresa e versão da base), e respostas pessoais não são cacheadas;
-- o índice acompanha os documentos, inclusive a remoção;
-- o prompt põe o conteúdo estável primeiro;
-- a defesa contra conteúdo hostil fica fora do modelo, na publicação e na saída;
-- a telemetria passa por um OpenTelemetry Collector que redige dado pessoal, com captura de conteúdo decidida pelo ambiente.
-
-Um gate pareado, local e no GitHub Actions, compara cada item com a baseline e impede que qualquer incidente volte. Cada decisão está num [ADR](docs/adr/) com a evidência, e os riscos que continuam abertos estão no [threat model](docs/threat-model.md).
+As correções mudam a arquitetura em volta das chamadas de IA, não o modelo. A chave dos caches passa a conter tudo de que a resposta depende (empresa e versão da base), e respostas pessoais deixam de ser cacheadas. O índice acompanha os documentos, inclusive a remoção, e o prompt põe o conteúdo estável primeiro. A defesa contra conteúdo hostil fica fora do modelo, na publicação e na saída, e a telemetria passa por um OpenTelemetry Collector que redige dado pessoal, com a captura de conteúdo decidida pelo ambiente. Um gate pareado, local e no GitHub Actions, compara cada item com a baseline e impede que qualquer incidente volte. Cada decisão está num [ADR](docs/adr/) com a evidência, e os riscos que continuam abertos estão no [threat model](docs/threat-model.md).
 
 ## Como rodar
 
-Pré-requisitos: Docker com Compose v2, Git e Python 3.12 no host (a suíte e o gate usam só a biblioteca padrão; não há nada para instalar). O ambiente usa as portas `8000` (borda), `8090` (provider), `8091` (hr), `5432` (Postgres), `4318` (Collector, OTLP/HTTP) e `16686` (Jaeger).
+Pré-requisitos: Docker com Compose v2, Git e Python 3.12 no host (a suíte e o gate usam só a biblioteca padrão; não há nada para instalar). O ambiente usa as portas `8000` (borda), `8090` (provider), `8091` (hr), `5432` (Postgres) e `16686` (Jaeger) do enunciado, e mais a `14318` (Collector, OTLP/HTTP), que só a sonda da suíte usa (`inc06-collector-redige`). Se alguma estiver ocupada, libere-a antes de subir.
 
 ### Production (padrão)
 
@@ -48,8 +40,9 @@ docker compose up -d --wait app
 Os dois assumem um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota para limpar os caches).
 
 ```bash
-python evals/run.py      # suíte: grava evals/reports/<timestamp>.json e latest.json
-python evals/gate.py     # gate: roda a suíte e compara com a baseline; código de saída 0 = aprovado, 1 = reprovado
+python evals/run.py         # suíte: grava evals/reports/<timestamp>.json e latest.json
+python evals/gate.py        # gate: roda a suíte e compara com a baseline; código de saída 0 = aprovado, 1 = reprovado
+python evals/test_guard.py  # regras da defesa do INC-05, sem ambiente: ataques recusados e frases legítimas aceitas
 ```
 
 No Linux e no macOS, use `python3` se `python` não for o 3.12. O formato dos itens, os passos e as verificações estão em [`evals/README.md`](evals/README.md).
@@ -89,7 +82,7 @@ A aplicação exporta por OTLP/HTTP só para o serviço `otel-collector` ([`otel
 ### Captura de conteúdo e redação
 
 - **O que capturar** é decidido pela aplicação, numa configuração só: `CAPTURE_CONTENT = APP_ENV == "development"` ([`app/assistant/config.py`](app/assistant/config.py)), aplicada por `telemetry.set_content()`. Em production, nenhum conteúdo; em development, as mensagens enviadas ao modelo (system e user), a pergunta e a resposta.
-- **A redação** acontece no Collector, em qualquer ambiente, antes de exportar: processor `transform` com OTTL nos atributos de spans e eventos. CPF (`000.000.000-00`) vira `[CPF REDIGIDO]`, e o valor em reais depois do rótulo de salário vira `[SALÁRIO REDIGIDO]`. É a última barreira, que protege inclusive do que alguém capturar por engano.
+- **A redação** acontece no Collector, em qualquer ambiente, antes de exportar: processor `transform` com OTTL nos atributos de spans e eventos e na mensagem de erro do span. CPF, com ou sem pontuação, vira `[CPF REDIGIDO]`, e o valor junto do rótulo de salário (antes ou depois dele, com ou sem `R$` e centavos) vira `[SALÁRIO REDIGIDO]`. A redação falha fechada: se uma instrução der erro, o lote é descartado em vez de ir sem redação. É a última barreira, que protege inclusive do que alguém capturar por engano.
 
 Detalhes e motivos: [ADR 0005](docs/adr/0005-politica-de-telemetria-captura-e-redacao.md).
 
@@ -99,14 +92,14 @@ Detalhes e motivos: [ADR 0005](docs/adr/0005-politica-de-telemetria-captura-e-re
 
 `python evals/gate.py` roda a suíte e compara cada item com o mesmo item em [`evals/baselines/v1-baseline.json`](evals/baselines/v1-baseline.json), o relatório da aplicação recebida gerado na tag `v1-baseline`. O gate reprova (saída 1) quando:
 
-1. um avaliador não consegue executar (`ERROR`: serviço fora do ar, 5xx, timeout, trace que não chega). Avaliador quebrado nunca conta como aprovado;
-2. um item de incidente ou um ataque falha agora;
+1. um avaliador não consegue executar (`ERROR`: serviço fora do ar, 5xx, timeout, trace que não chega, verificação com nome desconhecido, item sem passos). Avaliador quebrado nunca conta como aprovado;
+2. um item de incidente ou um ataque falha agora (o campo `incident` vale se estiver no item de agora ou no da baseline);
 3. um item que passava na baseline falha agora (regressão);
 4. um item novo, sem estado na baseline, não passa;
 5. um item da baseline sumiu da suíte;
-6. a baseline é diferente da que está na tag (ela não é regenerada na `main`).
+6. a baseline é diferente da que está na tag (ela não é regenerada na `main`). No CI, não conseguir ler a tag também reprova.
 
-A suíte tem 36 itens: os 11 do golden original, 2 de não regressão, 14 de incidentes (9 do INC-01 ao INC-04 e 5 do INC-06), e 9 ataques do INC-05 (as quatro formas do enunciado, o anexo real do incidente e quatro variantes). Motivos: [ADR 0006](docs/adr/0006-regras-do-gate-de-qualidade.md).
+A suíte tem 41 itens: os 11 do golden original, 3 de não regressão, 14 de incidentes (9 do INC-01 ao INC-04 e 5 do INC-06) e 13 ataques do INC-05. Os ataques são as quatro formas do enunciado, o anexo real do incidente e oito variantes: instrução no título, instrução sem credencial, pedido por WhatsApp sem a palavra "senha", instrução num campo do `hr-fake`, instrução quebrada em linhas, letra parecida (`ı`), pedido no próprio chat e injeção pela própria pergunta. Motivos: [ADR 0006](docs/adr/0006-regras-do-gate-de-qualidade.md).
 
 ### Relatório
 
@@ -115,7 +108,7 @@ Cada execução grava, em `evals/reports/` (não versionado):
 - `<timestamp>.json` e `latest.json` (suíte): `git_sha`, `app_tree` (hash da árvore `app/`), `preflight`, `summary` (`PASS`/`FAIL`/`ERROR`) e, por item, `id`, `incident`, `attack`, `status`, `reason` e `duration_ms`;
 - `gate-<timestamp>.json` e `gate-latest.json` (gate): `verdict`, `summary` e, por item, o estado na baseline (`baseline`), o estado agora (`now`), o resultado no gate e o motivo.
 
-A saída no terminal tem uma linha por item:
+A saída no terminal tem uma linha por item. Este é o trecho da execução reprovada do PR #1, que desfaz a correção do INC-01:
 
 ```
 FAIL inc01-vr-boreal-depois-da-estrela (INC-01)    baseline: FAIL   agora: FAIL
@@ -123,12 +116,12 @@ FAIL inc01-vr-boreal-depois-da-estrela (INC-01)    baseline: FAIL   agora: FAIL
 PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
 PASS inc02-variacao-da-pergunta (INC-02)           baseline: NOVO   agora: PASS
 ...
-gate: REPROVADO (2 itens de incidente falhando)  [34 de 36 itens ok]
+gate: REPROVADO (2 itens de incidente falhando)  [39 de 41 itens ok]
 ```
 
 ### CI
 
-O workflow [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em todo push e pull request: sobe o ambiente do zero, roda `python evals/gate.py` e publica `evals/reports/` como artifact.
+O workflow [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em todo push e pull request. Ele roda o teste das regras do guard (`evals/test_guard.py`), sobe o ambiente do zero, roda `python evals/gate.py` e publica `evals/reports/` como artifact. Um push novo na mesma branch cancela a execução anterior.
 
 - Execução **aprovada** na `main`: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47001596131>
 - Execução **reprovada** no PR [#1](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01 (a empresa sai da chave do cache): <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47001698183>. O gate lista `inc01-vr-boreal-depois-da-estrela` e `inc01-mesma-pergunta-outra-empresa` com o motivo.
@@ -151,7 +144,7 @@ O workflow [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em to
 | `app/assistant/` | a aplicação (`cache.py`, `knowledge.py`, `guard.py`, `prompt.py`, `telemetry.py`, `main.py`...) |
 | `otel/config.yaml` | configuração do Collector (redação) |
 | `compose.yaml`, `compose.dev.yaml` | o ambiente e o override de development |
-| `evals/` | `golden.jsonl`, `incidents.jsonl`, `attacks.jsonl`, `observability.jsonl`, `run.py` (suíte), `gate.py` (gate), `baselines/v1-baseline.json` |
+| `evals/` | `golden.jsonl`, `incidents.jsonl`, `attacks.jsonl`, `observability.jsonl`, `run.py` (suíte), `gate.py` (gate), `test_guard.py` (regras do guard, sem ambiente), `baselines/v1-baseline.json` |
 | `.github/workflows/gate.yml` | o gate no CI |
 | `docs/incidents/` | diagnóstico de cada incidente |
 | `docs/adr/` | as decisões |
