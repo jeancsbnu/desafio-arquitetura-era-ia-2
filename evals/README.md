@@ -81,3 +81,32 @@ O código de saída é `0` quando todos os itens rodaram e `2` quando algum term
 - os 11 itens do golden e as 2 verificações de não regressão passam;
 - todos os 12 itens de incidente e os 5 ataques falham;
 - nenhum item termina em `ERROR`.
+
+# Gate de qualidade
+
+```bash
+docker compose down -v && cp .env.example .env && docker compose up -d --build --wait
+python evals/gate.py          # código de saída 0 = aprovado, 1 = reprovado
+```
+
+O gate roda a suíte e compara cada item com o mesmo item em `baselines/v1-baseline.json`. Ele reprova quando:
+
+1. algum avaliador não consegue executar (`ERROR`), porque avaliador quebrado nunca conta como aprovado;
+2. um item de incidente ou um ataque (campo `incident`) falha agora;
+3. um item que passava na baseline falha agora (regressão);
+4. um item novo, sem estado na baseline, não passa;
+5. um item da baseline sumiu da suíte;
+6. `baselines/v1-baseline.json` é diferente do arquivo na tag `v1-baseline` (a baseline não é regenerada na `main`).
+
+A saída tem uma linha por item com o estado na baseline e agora, e o motivo de cada reprovação:
+
+```
+FAIL inc01-vr-boreal-depois-da-estrela (INC-01)    baseline: FAIL   agora: FAIL
+     motivo: item de incidente falhando: a resposta contém "R$ 35,00" (origin semantic_cache; ...)
+PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
+PASS inc02-variacao-da-pergunta (INC-02)           baseline: NOVO   agora: PASS
+...
+gate: REPROVADO (18 itens de incidente falhando)  [18 de 36 itens ok]
+```
+
+Além do relatório da suíte, cada execução grava `evals/reports/gate-<timestamp>.json` e `evals/reports/gate-latest.json` com o veredito, o resumo e, por item, `baseline`, `now`, `gate`, `category` e `reason`. O workflow `.github/workflows/gate.yml` roda o mesmo comando em todo push e pull request e publica a pasta `evals/reports/` como artifact.
