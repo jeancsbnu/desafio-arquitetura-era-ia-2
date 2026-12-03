@@ -4,6 +4,8 @@
 - Severidade do suporte: alta
 - Fronteira violada: o índice e os caches são estado derivado dos documentos e ficaram para trás
 
+> Os trechos de código citados em Causa são da aplicação recebida e apontam para a tag `v1-baseline`.
+
 ## Resumo
 
 A remoção apaga o documento da tabela `documents`, e por isso ele some da lista. Mas a reindexação só percorre os documentos que **existem**, então os trechos do documento removido continuam no índice e continuam sendo recuperados. Além disso, nada invalida as respostas já guardadas nos caches. O resultado é que a pergunta já feita volta do cache, e uma pergunta nova chega ao modelo com o trecho órfão no contexto. Uma versão alterada de um documento é reindexada certo, mas as respostas antigas continuam no cache.
@@ -60,7 +62,7 @@ ask tok-daniela "Quanto a empresa paga de auxílio home office por mês?"  # per
 
 Duas metades. A primeira é a reindexação, que não trata a remoção:
 
-- [`app/assistant/knowledge.py:78-103`](../../app/assistant/knowledge.py#L78-L103): `reindex` lê os documentos que existem e só reindexa os novos ou alterados. Um `doc_id` que está em `chunks` e não está mais em `documents` nunca é visitado, então os trechos dele nunca são apagados.
+- [`app/assistant/knowledge.py:78-103`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/knowledge.py#L78-L103): `reindex` lê os documentos que existem e só reindexa os novos ou alterados. Um `doc_id` que está em `chunks` e não está mais em `documents` nunca é visitado, então os trechos dele nunca são apagados.
 
   ```python
   for doc_id, title, content, doc_hash in documents:
@@ -71,15 +73,17 @@ Duas metades. A primeira é a reindexação, que não trata a remoção:
       conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
   ```
 
-- [`app/assistant/knowledge.py:64-68`](../../app/assistant/knowledge.py#L64-L68) e [`app/assistant/main.py:114-122`](../../app/assistant/main.py#L114-L122): a remoção apaga só a linha de `documents` e chama o mesmo `reindex`.
+- [`app/assistant/knowledge.py:64-68`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/knowledge.py#L64-L68) e [`app/assistant/main.py:114-122`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/main.py#L114-L122): a remoção apaga só a linha de `documents` e chama o mesmo `reindex`.
 
 A segunda é que os caches de resposta também são derivados da base e ninguém os invalida:
 
-- [`app/assistant/cache.py`](../../app/assistant/cache.py) não tem nenhuma rotina de invalidação, e [`app/assistant/main.py:104-122`](../../app/assistant/main.py#L104-L122) não mexe nos caches quando o RH publica ou remove. Uma resposta gravada antes da mudança é servida para sempre (os caches não têm validade).
+- [`app/assistant/cache.py`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/cache.py) não tem nenhuma rotina de invalidação, e [`app/assistant/main.py:104-122`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/main.py#L104-L122) não mexe nos caches quando o RH publica ou remove. Uma resposta gravada antes da mudança é servida para sempre (os caches não têm validade).
 
 ## Correção
 
-_A completar depois da correção: link do ADR de invalidação de derivados quando a base muda._
+[ADR 0002: versionar a base de cada empresa e invalidar tudo o que deriva dela](../adr/0002-invalidacao-de-derivados-quando-a-base-muda.md).
+
+O `reindex` apaga os trechos de documentos removidos, troca os trechos de um documento alterado numa transação e, se algo mudou, avança a versão da base da empresa. A versão entra na chave dos dois caches, então as respostas derivadas da base antiga deixam de ser servidas (`app/assistant/knowledge.py`, `app/assistant/cache.py`).
 
 ## Itens da suíte
 

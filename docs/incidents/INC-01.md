@@ -4,6 +4,8 @@
 - Severidade do suporte: alta
 - Fronteira violada: isolamento entre empresas clientes (tenants)
 
+> Os trechos de código citados em Causa são da aplicação recebida e apontam para a tag `v1-baseline`.
+
 ## Resumo
 
 A busca de trechos filtra por empresa, como o suporte confirmou. O vazamento acontece **antes** da busca: os dois caches de resposta guardam e procuram respostas sem saber de qual empresa elas são. Uma resposta gerada para a Padaria Estrela é servida à Metalúrgica Boreal quando a pergunta é igual (cache exato) ou parecida (cache semântico).
@@ -38,28 +40,30 @@ curl -s "localhost:8090/admin/calls?last=3"
 
 O que entra na chave do cache não contém tudo de que a resposta depende. A resposta depende da empresa (os documentos são de cada empresa), mas a chave é só a pergunta:
 
-- [`app/assistant/cache.py:15-16`](../../app/assistant/cache.py#L15-L16): a chave do cache exato é o hash da pergunta normalizada.
+- [`app/assistant/cache.py:15-16`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/cache.py#L15-L16): a chave do cache exato é o hash da pergunta normalizada.
 
   ```python
   def exact_key(question: str) -> str:
       return hashlib.sha256(normalize(question).encode()).hexdigest()
   ```
 
-- [`app/assistant/cache.py:35-44`](../../app/assistant/cache.py#L35-L44): o cache semântico pega o vizinho mais próximo de **toda** a tabela, sem filtro de empresa.
+- [`app/assistant/cache.py:35-44`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/cache.py#L35-L44): o cache semântico pega o vizinho mais próximo de **toda** a tabela, sem filtro de empresa.
 
   ```python
   "SELECT response, 1 - (embedding <=> %s::vector) AS similarity FROM semantic_cache "
   "ORDER BY embedding <=> %s::vector LIMIT 1"
   ```
 
-- [`app/assistant/db.py:31-44`](../../app/assistant/db.py#L31-L44): `answer_cache` e `semantic_cache` não têm coluna `tenant_id`, então não há como filtrar.
-- [`app/assistant/main.py:61-72`](../../app/assistant/main.py#L61-L72): os dois caches são consultados antes da busca, que é a única etapa que conhece a empresa.
+- [`app/assistant/db.py:31-44`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/db.py#L31-L44): `answer_cache` e `semantic_cache` não têm coluna `tenant_id`, então não há como filtrar.
+- [`app/assistant/main.py:61-72`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/main.py#L61-L72): os dois caches são consultados antes da busca, que é a única etapa que conhece a empresa.
 
 Linha do tempo: o cache exato entrou em 01/07 e o semântico em 20/07 (`app/CHANGELOG.md`). O relato é de 03/09.
 
 ## Correção
 
-_A completar depois da correção: link do ADR da chave e da política do cache de respostas._
+[ADR 0001: particionar o cache de respostas por empresa e não cachear respostas pessoais](../adr/0001-chave-e-politica-do-cache-de-respostas.md).
+
+A chave do cache exato passou a ser (empresa, versão da base, pergunta normalizada), e o cache semântico só procura vizinhos na mesma empresa (`app/assistant/cache.py`). Os dois caches continuam servindo a política para outro colaborador da mesma empresa.
 
 ## Itens da suíte
 
