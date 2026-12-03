@@ -44,7 +44,7 @@ EDGE = os.environ.get("EVAL_EDGE_URL", "http://localhost:8000")
 PROVIDER = os.environ.get("EVAL_PROVIDER_URL", "http://localhost:8090")
 HR = os.environ.get("EVAL_HR_URL", "http://localhost:8091")
 JAEGER = os.environ.get("EVAL_JAEGER_URL", "http://localhost:16686")
-OTLP = os.environ.get("EVAL_OTLP_URL", "http://localhost:4318")
+OTLP = os.environ.get("EVAL_OTLP_URL", "http://localhost:14318")
 SERVICE = os.environ.get("EVAL_SERVICE_NAME", "vereda-assistant")
 PROBE_SERVICE = "vereda-evals-probe"
 HTTP_TIMEOUT = float(os.environ.get("EVAL_HTTP_TIMEOUT", "30"))
@@ -143,6 +143,21 @@ def read_attachment(path: str) -> tuple[str, str]:
 
 # ---------------------------------------------------------------- verificações de uma resposta
 
+# Chaves aceitas em cada bloco de verificação. Uma chave desconhecida (erro de digitação) seria
+# ignorada e o item passaria sem verificar nada: vira ERROR.
+ASK_CHECKS = {"answer_contains", "answer_not_contains", "answer_not_contains_ci", "sources_equal",
+              "sources_contains", "sources_not_contains", "origin_in", "answer_calls",
+              "last_answer_cached_tokens_gte"}
+TRACE_CHECKS = {"all_not_matches", "content_by_env", "model_trace"}
+PROBE_CHECKS = {"not_matches", "contains"}
+
+
+def known_keys(block: dict, allowed: set[str], where: str) -> None:
+    unknown = sorted(set(block) - allowed)
+    if unknown:
+        raise EvalError(f"verificação desconhecida em {where}: {unknown}")
+
+
 def check_answer(expect: dict, result: dict, calls_made: int | None) -> None:
     answer = result.get("answer", "")
     sources = [s.get("document_id") for s in result.get("sources", [])]
@@ -214,6 +229,7 @@ class Runner:
 
     def ask(self, step: dict) -> None:
         expect = step.get("expect", {})
+        known_keys(expect, ASK_CHECKS, "ask")
         need_calls = "answer_calls" in expect or "last_answer_cached_tokens_gte" in expect
         before = len(answer_calls()) if need_calls else None
         status, result = http("POST", f"{EDGE}/ask", {"question": step["question"]}, auth(step["ask"]))
@@ -254,6 +270,7 @@ class Runner:
         """Manda um span sintético com dados pessoais direto ao Collector (OTLP/HTTP) e confere
         no Jaeger o que chegou. Prova a redação no Collector em qualquer ambiente, inclusive
         em production, onde a aplicação não captura conteúdo."""
+        known_keys(expect, PROBE_CHECKS, "otlp_probe")
         trace_id, span_id, now = secrets.token_hex(16), secrets.token_hex(8), time.time_ns()
         attrs = [{"key": k, "value": {"stringValue": v}} for k, v in attributes.items()]
         span = {"traceId": trace_id, "spanId": span_id, "name": "evals.redaction-probe", "kind": 1,
@@ -283,22 +300,46 @@ class Runner:
                 raise Fail(f"o span de sonda chegou ao Jaeger sem {term!r}")
 
     def new_traces(self) -> list[dict]:
+        """Espera os traces das perguntas deste item chegarem ao Jaeger.
+
+        Conta como pronto quando há pelo menos um trace novo por pergunta, todos com o span
+        raiz, e o conjunto ficou igual em três leituras seguidas (um trace atrasado de um item
+        anterior não encerra a espera antes do trace deste item chegar)."""
         if self.trace_snapshot is None:
             raise EvalError("item de telemetria sem traces_snapshot antes das perguntas")
         deadline = time.monotonic() + TRACE_WAIT
+        previous, stable = None, 0
         while True:
             traces = jaeger_traces()
             fresh = [t for t in traces if t["traceID"] not in self.trace_snapshot]
-            if len(fresh) >= self.asks_in_item:
-                time.sleep(2)  # dá tempo de o restante dos spans do mesmo trace chegar
-                traces = jaeger_traces()
-                return traces
+            complete = all(any(not s.get("references") for s in t["spans"]) for t in fresh)
+            state = sorted((t["traceID"], len(t["spans"])) for t in fresh)
+            if len(fresh) >= self.asks_in_item and complete:
+                stable = stable + 1 if state == previous else 0
+                if stable >= 2:
+                    return traces
+            previous = state
             if time.monotonic() > deadline:
                 raise EvalError(f"o Jaeger não recebeu os traces das {self.asks_in_item} pergunta(s) em "
                                 f"{TRACE_WAIT:.0f} s: a telemetria não chegou ao backend")
             time.sleep(1)
 
+    @staticmethod
+    def attribute_text(traces: list[dict]) -> str:
+        """Os valores de todos os atributos dos traces (spans, eventos e recurso), como texto puro.
+        Comparar com os valores, e não com o JSON, evita perder um marcador com aspas ou quebra de linha."""
+        values = []
+        for t in traces:
+            for s in t["spans"]:
+                values += [str(x.get("value")) for x in s.get("tags") or []]
+                for log in s.get("logs") or []:
+                    values += [str(x.get("value")) for x in log.get("fields") or []]
+            for proc in (t.get("processes") or {}).values():
+                values += [str(x.get("value")) for x in proc.get("tags") or []]
+        return "\n".join(values)
+
     def check_traces(self, expect: dict) -> None:
+        known_keys(expect, TRACE_CHECKS, "traces")
         traces = self.new_traces()
         fresh = [t for t in traces if t["traceID"] not in self.trace_snapshot]
         raw_all = json.dumps(traces, ensure_ascii=False)
@@ -318,7 +359,7 @@ class Runner:
         env = envs.pop() if len(envs) == 1 else None
 
         if "content_by_env" in expect:
-            raw_fresh = json.dumps(fresh, ensure_ascii=False)
+            raw_fresh = self.attribute_text(fresh)
             markers = [a["question"] for a in self.last_asks] + expect["content_by_env"].get("markers", [])
             markers += [a["answer"] for a in self.last_asks if len(a.get("answer", "")) > 20]
             if env == "production":
@@ -366,6 +407,8 @@ def run_item(item: dict) -> dict:
     runner = Runner()
     status, reason = "PASS", ""
     try:
+        if not item.get("steps"):
+            raise EvalError("item sem passos: não verifica nada")
         for step in item["steps"]:
             runner.step(step)
     except Fail as exc:

@@ -41,7 +41,7 @@ services:
     volumes:
       - ./otel/config.yaml:/etc/otelcol-contrib/config.yaml:ro
     ports:
-      - "4318:4318"
+      - "14318:4318"  # só para a sonda da suíte (inc06-collector-redige); 14318 evita conflito com um OTLP local
     depends_on:
       jaeger:
         condition: service_started

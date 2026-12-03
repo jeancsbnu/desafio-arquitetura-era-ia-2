@@ -4,6 +4,8 @@
 - Severidade do suporte: média
 - Fronteira violada: nenhuma de segurança. É custo e latência que quebram em silêncio
 
+> Os trechos de código citados em Causa são da aplicação recebida e apontam para a tag `v1-baseline`.
+
 ## Resumo
 
 O provider cobra a entrada repetida a 10% do preço quando ela tem um **prefixo** de pelo menos 1.024 tokens igual ao de uma chamada recente. O system prompt da aplicação tem cerca de 1.440 tokens e é igual em toda chamada, então até 11/08 quase toda a entrada saía do cache. Em 12/08, a data e a hora atuais passaram a ser escritas **no início** do system prompt, com precisão de microssegundos. A data começa no caractere 30 da entrada, e duas chamadas deixam de ser iguais antes do caractere 50: o aproveitamento cai para zero. Nada falha: só fica mais caro e mais lento.
@@ -44,7 +46,7 @@ Preços do `gpt-fake-large` (por 1M tokens): entrada 2,50; entrada lida do cache
 
 ## Causa
 
-- [`app/assistant/prompt.py:66-68`](../../app/assistant/prompt.py#L66-L68): a data e a hora entram **antes** do texto fixo.
+- [`app/assistant/prompt.py:66-68`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/assistant/prompt.py#L66-L68): a data e a hora entram **antes** do texto fixo.
 
   ```python
   def system_prompt() -> str:
@@ -53,14 +55,16 @@ Preços do `gpt-fake-large` (por 1M tokens): entrada 2,50; entrada lida do cache
   ```
 
   A entrada serializada começa com `<|system|>\nData e hora atual: 2026-12-02T20:07:15.123456-03:00`. Duas chamadas no mesmo minuto divergem já nos segundos, por volta do caractere 47 (cerca de 12 tokens). O prefixo comum fica muito abaixo de 1.024 tokens.
-- [`app/CHANGELOG.md`](../../app/CHANGELOG.md), entrada de **2026-08-12**: "O assistente passa a receber a data e a hora atuais no início das instruções do modelo". É exatamente o dia em que o custo diário muda na tabela do relato.
+- [`app/CHANGELOG.md`](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/blob/v1-baseline/app/CHANGELOG.md), entrada de **2026-08-12**: "O assistente passa a receber a data e a hora atuais no início das instruções do modelo". É exatamente o dia em que o custo diário muda na tabela do relato.
 - O suporte está certo que a taxa de acerto dos caches **da aplicação** não mudou: o que mudou foi o cache de prompt **do provider**, que a aplicação não mede (o trace não tem `cached_tokens`).
 
 A feature precisa continuar (o modelo recebe a data e a hora em toda chamada). O problema é só a posição dela.
 
 ## Correção
 
-_A completar depois da correção: link do ADR da estrutura do prompt para o cache do provider._
+[ADR 0003: montar o prompt com o conteúdo estável primeiro e o variável no fim](../adr/0003-estrutura-do-prompt-para-o-cache-do-provider.md).
+
+A data e a hora atuais foram para o fim do system prompt, depois do texto fixo (`app/assistant/prompt.py`). A segunda chamada seguida lê 1.408 tokens do cache do provider: US$ 0,00135 contra US$ 0,0045, e 805 ms contra 1.314 ms.
 
 ## Itens da suíte
 

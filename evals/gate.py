@@ -22,6 +22,7 @@ Cada execução grava evals/reports/gate-<timestamp>.json e evals/reports/gate-l
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -35,15 +36,22 @@ BASELINE_TAG = "v1-baseline"
 
 
 def baseline_untouched() -> str | None:
-    """Confere que a baseline é a mesma da tag. Devolve o problema, ou None se está tudo certo."""
+    """Confere que a baseline é a mesma da tag. Devolve o problema, ou None se está tudo certo.
+
+    No CI (variável CI definida, como no GitHub Actions) não conseguir ler a tag reprova: a
+    conferência não pode ser desligada sem barulho. Localmente, um clone sem a tag só avisa."""
+    problem = None
     try:
         out = subprocess.run(["git", "show", f"{BASELINE_TAG}:evals/baselines/v1-baseline.json"],
                              cwd=ROOT, capture_output=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if out.returncode != 0:
-        print(f"aviso: não consegui ler a baseline da tag {BASELINE_TAG} (o clone tem a tag?); "
-              "a conferência de que ela não mudou foi pulada")
+        if out.returncode != 0:
+            problem = f"não consegui ler a baseline da tag {BASELINE_TAG} (o clone tem a tag?)"
+    except (OSError, subprocess.SubprocessError) as exc:
+        problem = f"não consegui rodar o git para ler a tag {BASELINE_TAG}: {exc}"
+    if problem:
+        if os.environ.get("CI"):
+            return problem
+        print(f"aviso: {problem}; a conferência de que a baseline não mudou foi pulada")
         return None
     at_tag = json.loads(out.stdout.decode("utf-8"))
     now = json.loads(BASELINE.read_text(encoding="utf-8"))
@@ -61,7 +69,8 @@ def judge(item: dict | None, base: dict | None) -> tuple[bool, str]:
         return True, "erro de avaliador"
     if status == "PASS":
         return False, ""
-    if "incident" in item:
+    # Vale o campo de agora ou o da baseline: tirar "incident" de um item não o livra da regra.
+    if "incident" in item or (base is not None and "incident" in base):
         return True, "item de incidente falhando"
     if base is None:
         return True, "item novo falhando"
@@ -121,7 +130,7 @@ def main() -> int:
               "item da baseline ausente da suíte": "itens da baseline ausentes da suíte"}
     summary = ", ".join(f"{n} {plural.get(c, c) if n > 1 else c}" for c, n in counts.items())
     if problems:
-        summary = ", ".join(filter(None, [summary, "baseline alterada"]))
+        summary = ", ".join(filter(None, [summary, "baseline não confere com a tag"]))
     verdict = "APROVADO" if approved else f"REPROVADO ({summary})"
     print(f"\ngate: {verdict}  [{sum(r['gate'] == 'PASS' for r in rows)} de {len(rows)} itens ok]")
 
