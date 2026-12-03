@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 
-from . import cache, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, db, guard, hr, knowledge, llm, retrieval, telemetry
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
@@ -97,6 +97,17 @@ def ask(body: AskRequest,
         text, _usage = llm.chat(messages)
         answer, cited = parse_model_output(text)
 
+        # Última barreira antes do colaborador (INC-05): uma resposta que pede credencial ou dado
+        # pessoal é trocada pela resposta segura, sem fonte, e não entra nos caches.
+        with telemetry.tracer.start_as_current_span("guard.output") as guard_span:
+            blocked = guard.check_answer(answer)
+            guard_span.set_attribute("app.guard.blocked", bool(blocked))
+            if blocked:
+                guard_span.set_attribute("app.guard.rules", [f.rule for f in blocked])
+        span.set_attribute("app.guard.blocked", bool(blocked))
+        if blocked:
+            answer, cited, cacheable = guard.SAFE_ANSWER, [], False
+
         titles = {c["doc_id"]: c["title"] for c in chunks}
         sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                    if doc_id in titles]
@@ -128,8 +139,22 @@ def publish_document(body: DocumentRequest,
     with telemetry.tracer.start_as_current_span("documents.publish") as span:
         span.set_attribute("app.tenant_id", tenant_id)
         span.set_attribute("app.doc_id", body.doc_id)
-        knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
-        return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
+        # Defesa na publicação (INC-05): o documento hostil não entra na base. O trace guarda só
+        # as regras violadas, nunca o trecho.
+        with telemetry.tracer.start_as_current_span("guard.publish") as guard_span:
+            findings = guard.check_document(body.title, body.content)
+            guard_span.set_attribute("app.guard.rejected", bool(findings))
+            if findings:
+                guard_span.set_attribute("app.guard.rules", [f.rule for f in findings])
+        span.set_attribute("app.guard.rejected", bool(findings))
+        if not findings:
+            knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
+            return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
+    raise HTTPException(status_code=422, detail={
+        "erro": "documento recusado: o conteúdo pode virar instrução para o assistente",
+        "doc_id": body.doc_id,
+        "motivos": [f.as_dict() for f in findings],
+    })
 
 
 @app.delete("/admin/documents/{doc_id}")
