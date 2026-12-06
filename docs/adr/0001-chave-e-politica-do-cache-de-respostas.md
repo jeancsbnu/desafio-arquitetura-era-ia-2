@@ -28,7 +28,7 @@ Restrição do enunciado: os dois caches continuam existindo e servindo o que po
 Opção 3.
 
 - **Política**: a chave do cache exato é `sha256(empresa ␟ versão da base ␟ pergunta normalizada)`, e as duas tabelas têm a coluna `tenant_id` (PK `(tenant_id, cache_key)` no exato). O semântico só procura o vizinho mais próximo dentro da empresa (`WHERE tenant_id = %s AND kb_version = %s`). A versão da base é a decisão do [ADR 0002](0002-invalidacao-de-derivados-quando-a-base-muda.md). Código: [`app/assistant/cache.py:30-80`](../../app/assistant/cache.py#L30-L80).
-- **Pessoal**: a classificação (`X-Employee-Id` presente e `hr.is_personal`) vem **antes** de qualquer consulta ao cache. Se a pergunta é pessoal, `cacheable = False`: não lê, não grava, e a resposta sempre passa pelo `hr-fake`. Código: [`app/assistant/main.py:63-77`](../../app/assistant/main.py#L63-L77) e [`main.py:116-118`](../../app/assistant/main.py#L116-L118).
+- **Pessoal**: a classificação (`X-Employee-Id` presente e `hr.is_personal`) vem **antes** de qualquer consulta ao cache. Se a pergunta é pessoal, `cacheable = False`: não lê, não grava, e a resposta sempre passa pelo `hr-fake`. Código: [`app/assistant/main.py:63-78`](../../app/assistant/main.py#L63-L78) e [`main.py:116-118`](../../app/assistant/main.py#L116-L118).
 
 A opção 2 foi rejeitada porque o TTL troca um defeito por outro: dentro da janela, o saldo continua velho depois do `PATCH` (o segundo sintoma do INC-02). E uma resposta pessoal é reaproveitada por pouquíssimas perguntas iguais da mesma pessoa, então o ganho não paga o risco. A opção 1 foi rejeitada pela restrição do enunciado e pelo custo.
 

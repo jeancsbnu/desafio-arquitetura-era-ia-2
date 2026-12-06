@@ -20,7 +20,7 @@ Em 12/08 (`app/CHANGELOG.md`), a data e a hora atuais passaram a entrar no **in�
 
 ## Decisão
 
-Opção 3. A regra de montagem é: **o que não muda vem primeiro, o que muda por chamada vem no fim**. `system_prompt()` devolve o texto fixo e, por último, `Data e hora atual: <isoformat>` ([`app/assistant/prompt.py:66-71`](../../app/assistant/prompt.py#L66-L71)). A mensagem do usuário (pergunta, empresa, contexto) já vinha depois do system e varia de qualquer jeito.
+Opção 3. A regra de montagem é: **o que não muda vem primeiro, o que muda por chamada vem no fim**. `system_prompt()` devolve o texto fixo e, por último, `Data e hora atual: <isoformat>` ([`app/assistant/prompt.py:68-73`](../../app/assistant/prompt.py#L68-L73)). A mensagem do usuário (pergunta, empresa, contexto) já vinha depois do system e varia de qualquer jeito.
 
 A opção 1 quebra a feature de 12/08. A opção 2 mudaria o comportamento pedido pelo produto (prazos que dependem da hora) e ainda deixaria o prefixo frágil: qualquer conteúdo variável que alguém acrescentar no começo zera o cache de novo. A opção 3 mantém a feature como está e deixa a regra explícita no código.
 
@@ -46,4 +46,4 @@ curl -s "localhost:8090/admin/calls?last=10"
 | 1ª (sem nada no cache) | 1656 | 0 | 0,004490 | 1.314 ms |
 | 2ª | 1642 | **1408** | **0,001347** | **805 ms** |
 
-Na aplicação recebida, a mesma sequência dá `cached_tokens = 0` nas duas chamadas (US$ 0,0045 cada). Em `development`, o trace da chamada mostra o fim do system prompt: `...mencione a outra.\n\nData e hora atual: 2026-12-02T20:33:06.017903-03:00`. O item `inc04-prefixo-cacheado` falha na baseline da v1 e passa na `main`.
+Na aplicação recebida, a mesma sequência dá `cached_tokens = 0` nas duas chamadas (US$ 0,0045 cada). Em `development`, o trace da chamada mostra o fim do system prompt: `...mencione a outra.\n\nData e hora atual: 2026-12-02T20:33:06.017903-03:00`. O item `inc04-prefixo-cacheado` falha na baseline da v1 e passa na `main`. Sem ambiente, [`evals/test_prompt.py`](../../evals/test_prompt.py) (roda no CI antes do gate) confere a mesma regra em qualquer ambiente: a data e a hora no fim do system, e um começo comum de pelo menos 1.024 tokens entre duas chamadas. Contra o `prompt.py` da v1, as três verificações dele reprovam.

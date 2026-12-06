@@ -31,6 +31,9 @@ jobs:
       - name: Regras do guard (sem ambiente)
         run: python evals/test_guard.py
 
+      - name: Montagem do prompt (sem ambiente)
+        run: python evals/test_prompt.py
+
       - name: Sobe o ambiente (production, banco vazio)
         run: |
           cp .env.example .env

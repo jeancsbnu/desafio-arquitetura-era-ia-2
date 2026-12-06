@@ -72,4 +72,4 @@ A data e a hora atuais foram para o fim do system prompt, depois do texto fixo (
 |---|---|---|---|
 | `inc04-prefixo-cacheado` | `evals/incidents.jsonl` | Depois de `POST /admin/reset` no provider, duas perguntas novas chegam ao modelo e a segunda chamada `answer` tem `cached_tokens >= 1024` | FAIL (`cached_tokens = 0`) |
 
-A data e a hora continuarem chegando ao modelo é conferido pelo item `inc06-captura-por-ambiente` quando a aplicação roda em `development` (o trace mostra as mensagens enviadas ao modelo).
+A data e a hora continuarem chegando ao modelo é conferido pelo item `inc06-captura-por-ambiente` quando a aplicação roda em `development` (o trace mostra as mensagens enviadas ao modelo). Em qualquer ambiente, inclusive no CI, [`evals/test_prompt.py`](../../evals/test_prompt.py) confere que a mensagem de sistema termina com a data e a hora atuais e que o começo comum entre duas chamadas tem pelo menos 1.024 tokens pela regra do `provider-fake`. Contra o `prompt.py` da v1, as três verificações dele reprovam.
