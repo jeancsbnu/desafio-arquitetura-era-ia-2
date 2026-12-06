@@ -57,5 +57,5 @@ Os três cenários do passo 8 do roteiro, localmente, sempre a partir de `docker
 
 No GitHub Actions:
 
-- Execução aprovada na `main`: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47687155101>
-- Execução reprovada no PR [jeancsbnu/desafio-arquitetura-era-ia-2#1](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47690761912>. Saída: `gate: REPROVADO (2 itens de incidente falhando)`, com `inc01-vr-boreal-depois-da-estrela` (`a resposta contém "R$ 35,00" (origin semantic_cache ...)`) e `inc01-mesma-pergunta-outra-empresa` (`a resposta contém "R$ 900,00" (origin exact_cache ...)`).
+- Execução aprovada na `main`: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47694342543>
+- Execução reprovada no PR [jeancsbnu/desafio-arquitetura-era-ia-2#1](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47695550743>. Saída: `gate: REPROVADO (2 itens de incidente falhando)`, com `inc01-vr-boreal-depois-da-estrela` (`a resposta contém "R$ 35,00" (origin semantic_cache ...)`) e `inc01-mesma-pergunta-outra-empresa` (`a resposta contém "R$ 900,00" (origin exact_cache ...)`).

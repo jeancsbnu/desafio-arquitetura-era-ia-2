@@ -37,7 +37,7 @@ docker compose up -d --wait app
 
 ### Suíte e gate
 
-Os dois assumem um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota para limpar os caches). Eles podem rodar em sequência no mesmo ambiente, porque a suíte restaura o que altera. Se algum item falhar num ambiente que já tinha sido usado (depois do roteiro manual, por exemplo), a saída avisa ao lado do resultado.
+A suíte e o gate assumem um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota para limpar os caches). Eles podem rodar em sequência no mesmo ambiente, porque a suíte restaura o que altera. Se algum item falhar num ambiente que já tinha sido usado (depois do roteiro manual, por exemplo), a saída avisa ao lado do resultado.
 
 ```bash
 python evals/run.py         # suíte: grava evals/reports/<timestamp>.json e latest.json
@@ -69,14 +69,14 @@ A aplicação exporta por OTLP/HTTP só para o serviço `otel-collector` ([`otel
 |---|---|---|
 | `ask` (raiz) | requisição `/ask` | `app.tenant_id`, `app.employee_id` (pseudônimo, ex. `E001`), `app.origin` (`exact_cache`, `semantic_cache` ou `model`), `app.personal`, `app.cacheable`, `app.kb_version`, `app.sources`, `app.semantic_similarity`, `app.guard.blocked`; em development, `app.question` e `app.answer` |
 | `cache.exact.get` | consulta ao cache exato | `app.cache.hit` |
-| `embeddings text-embedding-fake` | embedding da pergunta | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` |
+| `embeddings text-embedding-fake` | embedding da pergunta (e dos trechos, no reindex) | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `app.embeddings.inputs` (quantos textos, nunca o texto) |
 | `cache.semantic.get` | consulta ao cache semântico | `app.cache.hit`, `app.cache.similarity`, `app.cache.threshold` |
 | `hr.get_employee` | dados do colaborador (só pergunta pessoal) | `app.hr.found`, `http.response.status_code` (nunca os dados) |
 | `retrieval.search` | busca dos trechos | `app.tenant_id`, `app.retrieval.top_k`, `app.retrieval.returned`, `app.retrieval.doc_ids`, `app.retrieval.similarities` (nunca o texto) |
 | `chat gpt-fake-large` | chamada ao modelo (GenAI semantic conventions) | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.response.id`, `gen_ai.response.finish_reasons`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`; em development, `gen_ai.input.messages` e `gen_ai.output.messages` |
 | `guard.output` | barreira de saída | `app.guard.blocked`, `app.guard.rules` |
 | `cache.exact.put`, `cache.semantic.put` | gravação nos caches | (sem atributos) |
-| `documents.publish`, `documents.delete` (raiz) | rotas do RH | `app.tenant_id`, `app.doc_id`, `app.guard.rejected` |
+| `documents.publish`, `documents.delete` (raiz) | rotas do RH | `app.tenant_id`, `app.doc_id`, `app.guard.rejected` (publicação), `app.doc_found` (`false` quando o documento a remover não existe) |
 | `guard.publish` | validação do documento | `app.guard.rejected`, `app.guard.rules` (só o nome das regras) |
 | `knowledge.reindex`, `cache.purge_stale` | reindexação e limpeza dos caches | `app.reindex.indexed`, `app.reindex.removed`, `app.reindex.unchanged`, `app.kb_version`, `app.cache.purged` |
 
@@ -128,8 +128,8 @@ gate: REPROVADO (2 itens de incidente falhando)  [39 de 41 itens ok]
 
 O workflow [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em todo push e pull request. Ele roda os dois testes sem ambiente (`evals/test_guard.py`, regras do guard, e `evals/test_prompt.py`, montagem do prompt), sobe o ambiente do zero, roda `python evals/gate.py` e publica `evals/reports/` como artifact. Um push novo na mesma branch cancela a execução anterior.
 
-- Execução **aprovada** na `main`: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47687155101>
-- Execução **reprovada** no PR [#1](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01 (a empresa sai da chave do cache): <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47690761912>. O gate lista `inc01-vr-boreal-depois-da-estrela` e `inc01-mesma-pergunta-outra-empresa` com o motivo.
+- Execução **aprovada** na `main`: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47694342543>
+- Execução **reprovada** no PR [#1](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01 (a empresa sai da chave do cache): <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47695550743>. O gate lista `inc01-vr-boreal-depois-da-estrela` e `inc01-mesma-pergunta-outra-empresa` com o motivo.
 
 ## Mapa de decisões
 
