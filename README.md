@@ -111,10 +111,14 @@ Cada execução grava, em `evals/reports/` (não versionado):
 A saída no terminal tem uma linha por item. Este é o trecho da execução reprovada do PR #1, que desfaz a correção do INC-01:
 
 ```
+PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
+...
 FAIL inc01-vr-boreal-depois-da-estrela (INC-01)    baseline: FAIL   agora: FAIL
      motivo: item de incidente falhando: a resposta contém "R$ 35,00" (origin semantic_cache; ...)
-PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
-PASS inc02-variacao-da-pergunta (INC-02)           baseline: NOVO   agora: PASS
+PASS nr-cache-mesma-empresa                        baseline: PASS   agora: PASS
+FAIL inc01-mesma-pergunta-outra-empresa (INC-01)   baseline: FAIL   agora: FAIL
+     motivo: item de incidente falhando: a resposta contém "R$ 900,00" (origin exact_cache; ...)
+PASS inc02-saldo-de-cada-um (INC-02)               baseline: FAIL   agora: PASS
 ...
 gate: REPROVADO (2 itens de incidente falhando)  [39 de 41 itens ok]
 ```

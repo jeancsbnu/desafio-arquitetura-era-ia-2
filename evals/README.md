@@ -109,9 +109,11 @@ O gate roda a suíte e compara cada item com o mesmo item em `baselines/v1-basel
 A saída tem uma linha por item com o estado na baseline e agora, e o motivo de cada reprovação. Exemplo da rodada com o `app/` da `v1-baseline` (passo 8 do roteiro):
 
 ```
+PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
+...
 FAIL inc01-vr-boreal-depois-da-estrela (INC-01)    baseline: FAIL   agora: FAIL
      motivo: item de incidente falhando: a resposta contém "R$ 35,00" (origin semantic_cache; ...)
-PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
+...
 FAIL inc02-variacao-da-pergunta (INC-02)           baseline: NOVO   agora: FAIL
      motivo: item de incidente falhando: a resposta não contém "7 dias" (resposta: "Saldo de férias disponível: 18 dias.")
 ...
