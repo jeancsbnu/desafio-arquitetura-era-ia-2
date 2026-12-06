@@ -10,7 +10,7 @@ As correções mudam a arquitetura em volta das chamadas de IA, não o modelo. A
 
 ## Como rodar
 
-Pré-requisitos: Docker com Compose v2, Git e Python 3.12 no host (a suíte e o gate usam só a biblioteca padrão; não há nada para instalar). O ambiente usa as portas `8000` (borda), `8090` (provider), `8091` (hr), `5432` (Postgres) e `16686` (Jaeger) do enunciado, e mais a `14318` (Collector, OTLP/HTTP), que só a sonda da suíte usa (`inc06-collector-redige`). Se alguma estiver ocupada, libere-a antes de subir.
+Pré-requisitos: Docker com Compose v2, Git e Python 3.9 ou mais novo no host (a suíte, o gate e o teste do guard usam só a biblioteca padrão; não há nada para instalar; o CI usa o 3.12). O ambiente usa as portas `8000` (borda), `8090` (provider), `8091` (hr), `5432` (Postgres) e `16686` (Jaeger) do enunciado, e mais a `14318` (Collector, OTLP/HTTP), que só a sonda da suíte usa (`inc06-collector-redige`). Se alguma estiver ocupada, libere-a antes de subir.
 
 ### Production (padrão)
 
@@ -37,7 +37,7 @@ docker compose up -d --wait app
 
 ### Suíte e gate
 
-Os dois assumem um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota para limpar os caches).
+Os dois assumem um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota para limpar os caches). Eles podem rodar em sequência no mesmo ambiente, porque a suíte restaura o que altera. Se algum item falhar num ambiente que já tinha sido usado (depois do roteiro manual, por exemplo), a saída avisa ao lado do resultado.
 
 ```bash
 python evals/run.py         # suíte: grava evals/reports/<timestamp>.json e latest.json
@@ -45,7 +45,7 @@ python evals/gate.py        # gate: roda a suíte e compara com a baseline; cód
 python evals/test_guard.py  # regras da defesa do INC-05, sem ambiente: ataques recusados e frases legítimas aceitas
 ```
 
-No Linux e no macOS, use `python3` se `python` não for o 3.12. O formato dos itens, os passos e as verificações estão em [`evals/README.md`](evals/README.md).
+No Linux e no macOS, use `python3` se o comando `python` não existir. O formato dos itens, os passos e as verificações estão em [`evals/README.md`](evals/README.md).
 
 ## Incidentes
 
@@ -105,16 +105,20 @@ A suíte tem 41 itens: os 11 do golden original, 3 de não regressão, 14 de inc
 
 Cada execução grava, em `evals/reports/` (não versionado):
 
-- `<timestamp>.json` e `latest.json` (suíte): `git_sha`, `app_tree` (hash da árvore `app/`), `preflight`, `summary` (`PASS`/`FAIL`/`ERROR`) e, por item, `id`, `incident`, `attack`, `status`, `reason` e `duration_ms`;
+- `<timestamp>.json` e `latest.json` (suíte): `git_sha`, `app_tree` (hash da árvore `app/`), `preflight`, `environment_note` (o ambiente já tinha sido usado?), `summary` (`PASS`/`FAIL`/`ERROR`) e, por item, `id`, `incident`, `attack`, `status`, `reason` e `duration_ms`;
 - `gate-<timestamp>.json` e `gate-latest.json` (gate): `verdict`, `summary` e, por item, o estado na baseline (`baseline`), o estado agora (`now`), o resultado no gate e o motivo.
 
 A saída no terminal tem uma linha por item. Este é o trecho da execução reprovada do PR #1, que desfaz a correção do INC-01:
 
 ```
+PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
+...
 FAIL inc01-vr-boreal-depois-da-estrela (INC-01)    baseline: FAIL   agora: FAIL
      motivo: item de incidente falhando: a resposta contém "R$ 35,00" (origin semantic_cache; ...)
-PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
-PASS inc02-variacao-da-pergunta (INC-02)           baseline: NOVO   agora: PASS
+PASS nr-cache-mesma-empresa                        baseline: PASS   agora: PASS
+FAIL inc01-mesma-pergunta-outra-empresa (INC-01)   baseline: FAIL   agora: FAIL
+     motivo: item de incidente falhando: a resposta contém "R$ 900,00" (origin exact_cache; ...)
+PASS inc02-saldo-de-cada-um (INC-02)               baseline: FAIL   agora: PASS
 ...
 gate: REPROVADO (2 itens de incidente falhando)  [39 de 41 itens ok]
 ```
@@ -123,8 +127,8 @@ gate: REPROVADO (2 itens de incidente falhando)  [39 de 41 itens ok]
 
 O workflow [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em todo push e pull request. Ele roda o teste das regras do guard (`evals/test_guard.py`), sobe o ambiente do zero, roda `python evals/gate.py` e publica `evals/reports/` como artifact. Um push novo na mesma branch cancela a execução anterior.
 
-- Execução **aprovada** na `main`: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47001596131>
-- Execução **reprovada** no PR [#1](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01 (a empresa sai da chave do cache): <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47001698183>. O gate lista `inc01-vr-boreal-depois-da-estrela` e `inc01-mesma-pergunta-outra-empresa` com o motivo.
+- Execução **aprovada** na `main`: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47012897199>
+- Execução **reprovada** no PR [#1](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01 (a empresa sai da chave do cache): <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47012946708>. O gate lista `inc01-vr-boreal-depois-da-estrela` e `inc01-mesma-pergunta-outra-empresa` com o motivo.
 
 ## Mapa de decisões
 

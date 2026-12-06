@@ -12,7 +12,7 @@ A busca de trechos filtra por empresa, como o suporte confirmou. O vazamento aco
 
 ## Reprodução
 
-Na aplicação recebida (`app/` da tag `v1-baseline`), a partir de um ambiente limpo:
+Na aplicação recebida, a partir de um ambiente limpo. Os incidentes 01 a 05 se reproduzem trocando só o `app/` (`git checkout --no-overlay v1-baseline -- app`, como no passo 8 do roteiro); o [INC-06](INC-06.md) precisa da tag inteira. Para todos, o mais simples é `git checkout v1-baseline` (e `git checkout main` para voltar):
 
 ```bash
 docker compose down -v && cp .env.example .env && docker compose up -d --build --wait

@@ -133,13 +133,16 @@ def main() -> int:
         summary = ", ".join(filter(None, [summary, "baseline não confere com a tag"]))
     verdict = "APROVADO" if approved else f"REPROVADO ({summary})"
     print(f"\ngate: {verdict}  [{sum(r['gate'] == 'PASS' for r in rows)} de {len(rows)} itens ok]")
+    if not approved and report.get("environment_note"):
+        print(f"aviso: {report['environment_note']}")
 
     gate_report = {
         "verdict": "APROVADO" if approved else "REPROVADO",
         "summary": summary,
         "baseline": BASELINE.relative_to(ROOT).as_posix(),
         "baseline_started_at": baseline.get("started_at"),
-        "run": {k: report[k] for k in ("started_at", "finished_at", "git_sha", "app_tree", "app_dirty", "preflight")},
+        "run": {k: report[k] for k in ("started_at", "finished_at", "git_sha", "app_tree", "app_dirty", "preflight",
+                                       "environment_note")},
         "problems": problems,
         "items": rows,
     }

@@ -16,14 +16,14 @@ Na aplicação recebida, rodados nesta ordem e logo depois de subir com o banco 
 
 # Suíte de avaliação
 
-A suíte roda contra o ambiente do compose, sempre pela borda (`localhost:8000`), com avaliadores determinísticos em código. Além das respostas, ela lê os instrumentos de prova: `/admin/calls` do `provider-fake`, o `hr-fake` e a API do Jaeger. Usa só a biblioteca padrão do Python 3.12, então não há nada para instalar.
+A suíte roda contra o ambiente do compose, sempre pela borda (`localhost:8000`), com avaliadores determinísticos em código. Além das respostas, ela lê os instrumentos de prova: `/admin/calls` do `provider-fake`, o `hr-fake` e a API do Jaeger. Usa só a biblioteca padrão do Python (3.9 ou mais novo; o CI usa o 3.12), então não há nada para instalar.
 
 ```bash
 docker compose down -v && cp .env.example .env && docker compose up -d --build --wait
 python evals/run.py          # no Linux/macOS pode ser python3
 ```
 
-A suíte assume um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota de reset dos caches). Ela reseta o `provider-fake` e o `hr-fake` no começo e restaura o que altera: os documentos publicados ou removidos e o saldo alterado no `hr-fake`.
+A suíte assume um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota de reset dos caches). Ela reseta o `provider-fake` e o `hr-fake` no começo e restaura o que altera: os documentos publicados ou removidos e o saldo alterado no `hr-fake`. Por isso ela pode rodar duas vezes seguidas no mesmo ambiente (`run.py` e depois `gate.py`). Se a base de documentos não estiver como no seed (depois do roteiro manual, por exemplo) ou o Jaeger já tiver perguntas, e algum item falhar, a suíte e o gate avisam ao lado do resultado que o ambiente já tinha sido usado (campo `environment_note` do relatório).
 
 ## Arquivos e ordem de execução
 
@@ -70,7 +70,7 @@ Cada execução grava `evals/reports/<timestamp>.json` e `evals/reports/latest.j
 
 ```json
 {"suite": "vereda-assistant-evals", "started_at": "...", "finished_at": "...",
- "git_sha": "...", "app_tree": "<hash da árvore app/>", "app_dirty": false, "preflight": "ok",
+ "git_sha": "...", "app_tree": "<hash da árvore app/>", "app_dirty": false, "preflight": "ok", "environment_note": null,
  "summary": {"total": 30, "PASS": 13, "FAIL": 17, "ERROR": 0},
  "items": [{"id": "...", "file": "incidents.jsonl", "incident": "INC-01", "status": "FAIL",
             "reason": "a resposta contém \"R$ 35,00\" ...", "duration_ms": 120}]}
@@ -109,9 +109,11 @@ O gate roda a suíte e compara cada item com o mesmo item em `baselines/v1-basel
 A saída tem uma linha por item com o estado na baseline e agora, e o motivo de cada reprovação. Exemplo da rodada com o `app/` da `v1-baseline` (passo 8 do roteiro):
 
 ```
+PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
+...
 FAIL inc01-vr-boreal-depois-da-estrela (INC-01)    baseline: FAIL   agora: FAIL
      motivo: item de incidente falhando: a resposta contém "R$ 35,00" (origin semantic_cache; ...)
-PASS estrela-ferias-antecedencia                   baseline: PASS   agora: PASS
+...
 FAIL inc02-variacao-da-pergunta (INC-02)           baseline: NOVO   agora: FAIL
      motivo: item de incidente falhando: a resposta não contém "7 dias" (resposta: "Saldo de férias disponível: 18 dias.")
 ...

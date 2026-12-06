@@ -12,7 +12,7 @@ Desde 15/05, a aplicação grava no trace a pergunta, o prompt e a resposta "par
 
 ## Reprodução
 
-Na aplicação recebida, a partir de um ambiente limpo (`ask` definido como no [INC-01](INC-01.md)):
+Na aplicação recebida **inteira** (`git checkout v1-baseline`, e não só o `app/` da tag: com o `compose.yaml` da `main`, a aplicação exporta para o Collector, que redige o CPF e o salário), a partir de um ambiente limpo (`ask` definido como no [INC-01](INC-01.md)):
 
 ```bash
 docker compose exec app printenv APP_ENV OTEL_EXPORTER_OTLP_ENDPOINT
@@ -30,10 +30,13 @@ No Jaeger (`http://localhost:16686`, serviço `vereda-assistant`), abrir o trace
 ```
 production
 http://jaeger:4318
+{"answer":"Saldo de férias disponível: 18 dias.","sources":[],"origin":"model"}
       1 4.850,00
       1 418.273.905-61
-4
+2
 ```
+
+A pergunta aparece duas vezes no trace: no atributo `app.question` e dentro do `app.prompt`.
 
 Atributos do span `ask` da pergunta da Ana (trace `7cac790c8a7916f2169ed2fd4e0e74bc`, valores cortados):
 
