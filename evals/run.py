@@ -470,7 +470,7 @@ def preflight() -> str | None:
         try:
             status, _ = http("GET", url)
         except EvalError as exc:
-            return f"{name} fora do ar: {exc}"
+            return f"{name}: {exc}"
         if status != 200:
             return f"{name} respondeu {status} em {url}"
     for url in (f"{PROVIDER}/admin/reset", f"{HR}/admin/reset"):
@@ -480,6 +480,37 @@ def preflight() -> str | None:
         except EvalError as exc:
             return str(exc)
     return None
+
+
+def used_environment() -> str | None:
+    """Diz se o ambiente já tinha sido usado antes desta execução. Só informa: não muda nenhum resultado.
+
+    A suíte assume um ambiente recém-subido com `docker compose down -v`. Rodada logo depois do
+    roteiro manual, por exemplo, ela acha a base sem o `auxilio-academia` e com documentos a mais,
+    e os itens que dependem da base original falham. O aviso aparece ao lado do resultado quando
+    algum item falha, para a falha não parecer regressão da aplicação.
+    """
+    notes = []
+    try:
+        for tenant, token in (("estrela", "tok-rh-estrela"), ("boreal", "tok-rh-boreal")):
+            status, docs = http("GET", f"{EDGE}/admin/documents", headers=auth(token))
+            if status != 200 or not isinstance(docs, list):
+                return None
+            seed = {p.stem for p in (ROOT / "app" / "knowledge_base" / tenant).glob("*.md")}
+            now = {d.get("doc_id") for d in docs if isinstance(d, dict)}
+            if seed - now:
+                notes.append(f"{tenant} sem {', '.join(sorted(seed - now))}")
+            if now - seed:
+                notes.append(f"{tenant} com {', '.join(sorted(now - seed))} a mais")
+        status, body = http("GET", f"{JAEGER}/api/traces?service={SERVICE}&operation=ask&limit=1")
+        if status == 200 and isinstance(body, dict) and body.get("data"):
+            notes.append("o Jaeger já tinha perguntas registradas")
+    except EvalError:
+        return None
+    if not notes:
+        return None
+    return ("o ambiente já tinha sido usado antes desta execução (" + "; ".join(notes) + "). A suíte e o gate "
+            "assumem um ambiente recém-subido: docker compose down -v && docker compose up -d --build --wait")
 
 
 def git(*args: str) -> str | None:
@@ -501,6 +532,7 @@ def run_suite(output: Path | None = None, quiet: bool = False) -> dict:
     items = load_items()
     started = dt.datetime.now(dt.timezone.utc)
     problem = preflight()
+    environment_note = None if problem else used_environment()
     results = []
     for item in items:
         if problem:
@@ -526,6 +558,7 @@ def run_suite(output: Path | None = None, quiet: bool = False) -> dict:
         **git_info(),
         "edge_url": EDGE,
         "preflight": problem or "ok",
+        "environment_note": environment_note,
         "summary": {"total": len(results), **summary},
         "items": results,
     }
@@ -540,6 +573,8 @@ def run_suite(output: Path | None = None, quiet: bool = False) -> dict:
     if not quiet:
         print(f"\nsuíte: {summary['PASS']} PASS, {summary['FAIL']} FAIL, {summary['ERROR']} ERROR "
               f"de {len(results)} itens -> {targets[0].relative_to(ROOT).as_posix()}")
+        if environment_note and (summary["FAIL"] or summary["ERROR"]):
+            print(f"aviso: {environment_note}")
     return report
 
 

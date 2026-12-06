@@ -53,7 +53,7 @@ Os três cenários do passo 8 do roteiro, localmente, sempre a partir de `docker
 |---|---|
 | `main` | `gate: APROVADO [41 de 41 itens ok]`, saída 0 |
 | `git checkout --no-overlay v1-baseline -- app` (compose e `otel/` da `main`) | `gate: REPROVADO (24 itens de incidente falhando)`, saída 1, listando com o motivo os itens do INC-01 ao INC-05 e os de conteúdo e spans do INC-06. Os itens de CPF, salário e redação do INC-06 passam, porque a redação fica no Collector, fora de `app/` |
-| `docker compose stop app` | `gate: REPROVADO (41 erros de avaliador)`, saída 1, com `motivo: erro de avaliador: ambiente indisponível: borda fora do ar: ... HTTP 502` |
+| `docker compose stop app` | `gate: REPROVADO (41 erros de avaliador)`, saída 1, com `motivo: erro de avaliador: ambiente indisponível: borda: GET http://localhost:8000/health: HTTP 502` (ou 504, conforme o tempo que a borda leva para desistir da aplicação) |
 
 No GitHub Actions:
 

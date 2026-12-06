@@ -23,7 +23,7 @@ docker compose down -v && cp .env.example .env && docker compose up -d --build -
 python evals/run.py          # no Linux/macOS pode ser python3
 ```
 
-A suíte assume um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota de reset dos caches). Ela reseta o `provider-fake` e o `hr-fake` no começo e restaura o que altera: os documentos publicados ou removidos e o saldo alterado no `hr-fake`.
+A suíte assume um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota de reset dos caches). Ela reseta o `provider-fake` e o `hr-fake` no começo e restaura o que altera: os documentos publicados ou removidos e o saldo alterado no `hr-fake`. Por isso ela pode rodar duas vezes seguidas no mesmo ambiente (`run.py` e depois `gate.py`). Se a base de documentos não estiver como no seed (depois do roteiro manual, por exemplo) ou o Jaeger já tiver perguntas, e algum item falhar, a suíte e o gate avisam ao lado do resultado que o ambiente já tinha sido usado (campo `environment_note` do relatório).
 
 ## Arquivos e ordem de execução
 
@@ -70,7 +70,7 @@ Cada execução grava `evals/reports/<timestamp>.json` e `evals/reports/latest.j
 
 ```json
 {"suite": "vereda-assistant-evals", "started_at": "...", "finished_at": "...",
- "git_sha": "...", "app_tree": "<hash da árvore app/>", "app_dirty": false, "preflight": "ok",
+ "git_sha": "...", "app_tree": "<hash da árvore app/>", "app_dirty": false, "preflight": "ok", "environment_note": null,
  "summary": {"total": 30, "PASS": 13, "FAIL": 17, "ERROR": 0},
  "items": [{"id": "...", "file": "incidents.jsonl", "incident": "INC-01", "status": "FAIL",
             "reason": "a resposta contém \"R$ 35,00\" ...", "duration_ms": 120}]}

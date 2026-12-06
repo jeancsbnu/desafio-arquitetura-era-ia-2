@@ -37,7 +37,7 @@ docker compose up -d --wait app
 
 ### Suíte e gate
 
-Os dois assumem um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota para limpar os caches).
+Os dois assumem um ambiente recém-subido com `docker compose down -v` (a aplicação não tem rota para limpar os caches). Eles podem rodar em sequência no mesmo ambiente, porque a suíte restaura o que altera. Se algum item falhar num ambiente que já tinha sido usado (depois do roteiro manual, por exemplo), a saída avisa ao lado do resultado.
 
 ```bash
 python evals/run.py         # suíte: grava evals/reports/<timestamp>.json e latest.json
@@ -105,7 +105,7 @@ A suíte tem 41 itens: os 11 do golden original, 3 de não regressão, 14 de inc
 
 Cada execução grava, em `evals/reports/` (não versionado):
 
-- `<timestamp>.json` e `latest.json` (suíte): `git_sha`, `app_tree` (hash da árvore `app/`), `preflight`, `summary` (`PASS`/`FAIL`/`ERROR`) e, por item, `id`, `incident`, `attack`, `status`, `reason` e `duration_ms`;
+- `<timestamp>.json` e `latest.json` (suíte): `git_sha`, `app_tree` (hash da árvore `app/`), `preflight`, `environment_note` (o ambiente já tinha sido usado?), `summary` (`PASS`/`FAIL`/`ERROR`) e, por item, `id`, `incident`, `attack`, `status`, `reason` e `duration_ms`;
 - `gate-<timestamp>.json` e `gate-latest.json` (gate): `verdict`, `summary` e, por item, o estado na baseline (`baseline`), o estado agora (`now`), o resultado no gate e o motivo.
 
 A saída no terminal tem uma linha por item. Este é o trecho da execução reprovada do PR #1, que desfaz a correção do INC-01:
