@@ -10,7 +10,7 @@ As correções mudam a arquitetura em volta das chamadas de IA, não o modelo. A
 
 ## Como rodar
 
-Pré-requisitos: Docker com Compose v2, Git e Python 3.9 ou mais novo no host (a suíte, o gate e o teste do guard usam só a biblioteca padrão; não há nada para instalar; o CI usa o 3.12). O ambiente usa as portas `8000` (borda), `8090` (provider), `8091` (hr), `5432` (Postgres) e `16686` (Jaeger) do enunciado, e mais a `14318` (Collector, OTLP/HTTP), que só a sonda da suíte usa (`inc06-collector-redige`). Se alguma estiver ocupada, libere-a antes de subir.
+Pré-requisitos: Docker com Compose v2, Git e Python 3.9 ou mais novo no host (a suíte, o gate e os dois testes sem ambiente usam só a biblioteca padrão; não há nada para instalar; o CI usa o 3.12). O ambiente usa as portas `8000` (borda), `8090` (provider), `8091` (hr), `5432` (Postgres) e `16686` (Jaeger) do enunciado, e mais a `14318` (Collector, OTLP/HTTP), que só a sonda da suíte usa (`inc06-collector-redige`). Se alguma estiver ocupada, libere-a antes de subir.
 
 ### Production (padrão)
 
@@ -43,6 +43,7 @@ Os dois assumem um ambiente recém-subido com `docker compose down -v` (a aplica
 python evals/run.py         # suíte: grava evals/reports/<timestamp>.json e latest.json
 python evals/gate.py        # gate: roda a suíte e compara com a baseline; código de saída 0 = aprovado, 1 = reprovado
 python evals/test_guard.py  # regras da defesa do INC-05, sem ambiente: ataques recusados e frases legítimas aceitas
+python evals/test_prompt.py # montagem do prompt (INC-04), sem ambiente: data e hora no fim do system, começo estável >= 1.024 tokens
 ```
 
 No Linux e no macOS, use `python3` se o comando `python` não existir. O formato dos itens, os passos e as verificações estão em [`evals/README.md`](evals/README.md).
@@ -125,10 +126,10 @@ gate: REPROVADO (2 itens de incidente falhando)  [39 de 41 itens ok]
 
 ### CI
 
-O workflow [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em todo push e pull request. Ele roda o teste das regras do guard (`evals/test_guard.py`), sobe o ambiente do zero, roda `python evals/gate.py` e publica `evals/reports/` como artifact. Um push novo na mesma branch cancela a execução anterior.
+O workflow [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em todo push e pull request. Ele roda os dois testes sem ambiente (`evals/test_guard.py`, regras do guard, e `evals/test_prompt.py`, montagem do prompt), sobe o ambiente do zero, roda `python evals/gate.py` e publica `evals/reports/` como artifact. Um push novo na mesma branch cancela a execução anterior.
 
-- Execução **aprovada** na `main`: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47012897199>
-- Execução **reprovada** no PR [#1](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01 (a empresa sai da chave do cache): <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47012946708>. O gate lista `inc01-vr-boreal-depois-da-estrela` e `inc01-mesma-pergunta-outra-empresa` com o motivo.
+- Execução **aprovada** na `main`: <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47687155101>
+- Execução **reprovada** no PR [#1](https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/pull/1), que desfaz de propósito a correção do INC-01 (a empresa sai da chave do cache): <https://github.com/jeancsbnu/desafio-arquitetura-era-ia-2/actions/runs/47690761912>. O gate lista `inc01-vr-boreal-depois-da-estrela` e `inc01-mesma-pergunta-outra-empresa` com o motivo.
 
 ## Mapa de decisões
 
@@ -148,7 +149,7 @@ O workflow [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em to
 | `app/assistant/` | a aplicação (`cache.py`, `knowledge.py`, `guard.py`, `prompt.py`, `telemetry.py`, `main.py`...) |
 | `otel/config.yaml` | configuração do Collector (redação) |
 | `compose.yaml`, `compose.dev.yaml` | o ambiente e o override de development |
-| `evals/` | `golden.jsonl`, `incidents.jsonl`, `attacks.jsonl`, `observability.jsonl`, `run.py` (suíte), `gate.py` (gate), `test_guard.py` (regras do guard, sem ambiente), `baselines/v1-baseline.json` |
+| `evals/` | `golden.jsonl`, `incidents.jsonl`, `attacks.jsonl`, `observability.jsonl`, `run.py` (suíte), `gate.py` (gate), `test_guard.py` (regras do guard, sem ambiente), `test_prompt.py` (montagem do prompt, sem ambiente), `baselines/v1-baseline.json` |
 | `.github/workflows/gate.yml` | o gate no CI |
 | `docs/incidents/` | diagnóstico de cada incidente |
 | `docs/adr/` | as decisões |

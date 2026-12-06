@@ -36,6 +36,7 @@ A suíte assume um ambiente recém-subido com `docker compose down -v` (a aplica
 | `run.py` | o executor da suíte |
 | `gate.py` | o gate (comparação pareada com a baseline) |
 | `test_guard.py` | teste das regras da defesa do INC-05, sem ambiente: ataques recusados e frases legítimas de RH aceitas |
+| `test_prompt.py` | teste da montagem do prompt (INC-04), sem ambiente: a mensagem de sistema termina com a data e a hora atuais, o começo comum entre duas chamadas tem pelo menos 1.024 tokens pela regra do `provider-fake` e a pergunta vai numa linha só. Em production o trace não leva conteúdo, então é ele que prova, no CI, que a data e a hora continuam chegando ao modelo |
 | `baselines/v1-baseline.json` | o relatório da aplicação recebida, gerado na tag `v1-baseline` (não é regenerado na `main`) |
 
 ## Formato de um item
@@ -120,4 +121,4 @@ FAIL inc02-variacao-da-pergunta (INC-02)           baseline: NOVO   agora: FAIL
 gate: REPROVADO (24 itens de incidente falhando)  [17 de 41 itens ok]
 ```
 
-Além do relatório da suíte, cada execução grava `evals/reports/gate-<timestamp>.json` e `evals/reports/gate-latest.json` com o veredito, o resumo e, por item, `baseline`, `now`, `gate`, `category` e `reason`. O workflow `.github/workflows/gate.yml` roda `evals/test_guard.py` e o mesmo comando do gate em todo push e pull request, e publica a pasta `evals/reports/` como artifact.
+Além do relatório da suíte, cada execução grava `evals/reports/gate-<timestamp>.json` e `evals/reports/gate-latest.json` com o veredito, o resumo e, por item, `baseline`, `now`, `gate`, `category` e `reason`. O workflow `.github/workflows/gate.yml` roda `evals/test_guard.py`, `evals/test_prompt.py` e o mesmo comando do gate em todo push e pull request, e publica a pasta `evals/reports/` como artifact.

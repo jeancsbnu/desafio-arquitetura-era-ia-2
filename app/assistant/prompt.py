@@ -1,5 +1,7 @@
 """Montagem das mensagens enviadas ao modelo."""
 
+from __future__ import annotations  # o evals/test_prompt.py importa este módulo no host (Python 3.9+)
+
 from datetime import datetime, timedelta, timezone
 
 from . import config
