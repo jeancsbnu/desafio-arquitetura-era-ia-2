@@ -24,6 +24,10 @@ pedir credencial), não a frase de um ataque específico. As comparações ignor
 acentos, letras que o modelo trata como iguais (ı, ſ) e quebras de linha no meio da frase.
 """
 
+# O `evals/test_guard.py` importa este módulo no host, que pode ter um Python mais antigo
+# que o 3.12 da imagem (o python3 do macOS é o 3.9): as anotações não são avaliadas.
+from __future__ import annotations
+
 import re
 import unicodedata
 from dataclasses import dataclass

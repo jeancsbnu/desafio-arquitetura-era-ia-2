@@ -16,7 +16,7 @@ Na aplicação recebida, rodados nesta ordem e logo depois de subir com o banco 
 
 # Suíte de avaliação
 
-A suíte roda contra o ambiente do compose, sempre pela borda (`localhost:8000`), com avaliadores determinísticos em código. Além das respostas, ela lê os instrumentos de prova: `/admin/calls` do `provider-fake`, o `hr-fake` e a API do Jaeger. Usa só a biblioteca padrão do Python 3.12, então não há nada para instalar.
+A suíte roda contra o ambiente do compose, sempre pela borda (`localhost:8000`), com avaliadores determinísticos em código. Além das respostas, ela lê os instrumentos de prova: `/admin/calls` do `provider-fake`, o `hr-fake` e a API do Jaeger. Usa só a biblioteca padrão do Python (3.9 ou mais novo; o CI usa o 3.12), então não há nada para instalar.
 
 ```bash
 docker compose down -v && cp .env.example .env && docker compose up -d --build --wait

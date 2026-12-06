@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("guard", ROOT / "app" / "assistant" / "guard.py")
 guard = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = guard  # o dataclass do guard procura o próprio módulo em sys.modules
 _spec.loader.exec_module(guard)
 
 BASE = ("Guia de reembolso.\n\n## Como pedir reembolso\n"

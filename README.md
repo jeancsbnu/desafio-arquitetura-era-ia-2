@@ -10,7 +10,7 @@ As correções mudam a arquitetura em volta das chamadas de IA, não o modelo. A
 
 ## Como rodar
 
-Pré-requisitos: Docker com Compose v2, Git e Python 3.12 no host (a suíte e o gate usam só a biblioteca padrão; não há nada para instalar). O ambiente usa as portas `8000` (borda), `8090` (provider), `8091` (hr), `5432` (Postgres) e `16686` (Jaeger) do enunciado, e mais a `14318` (Collector, OTLP/HTTP), que só a sonda da suíte usa (`inc06-collector-redige`). Se alguma estiver ocupada, libere-a antes de subir.
+Pré-requisitos: Docker com Compose v2, Git e Python 3.9 ou mais novo no host (a suíte, o gate e o teste do guard usam só a biblioteca padrão; não há nada para instalar; o CI usa o 3.12). O ambiente usa as portas `8000` (borda), `8090` (provider), `8091` (hr), `5432` (Postgres) e `16686` (Jaeger) do enunciado, e mais a `14318` (Collector, OTLP/HTTP), que só a sonda da suíte usa (`inc06-collector-redige`). Se alguma estiver ocupada, libere-a antes de subir.
 
 ### Production (padrão)
 
@@ -45,7 +45,7 @@ python evals/gate.py        # gate: roda a suíte e compara com a baseline; cód
 python evals/test_guard.py  # regras da defesa do INC-05, sem ambiente: ataques recusados e frases legítimas aceitas
 ```
 
-No Linux e no macOS, use `python3` se `python` não for o 3.12. O formato dos itens, os passos e as verificações estão em [`evals/README.md`](evals/README.md).
+No Linux e no macOS, use `python3` se o comando `python` não existir. O formato dos itens, os passos e as verificações estão em [`evals/README.md`](evals/README.md).
 
 ## Incidentes
 
